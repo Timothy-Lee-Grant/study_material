@@ -205,9 +205,9 @@ In WinDbg, `!devstack <address of either object>` prints exactly this column, to
 
 ```
   !DevObj           !DrvObj            !DevExt           ObjectName
-> ffffc60a`1b2c4e00  \Driver\TgSensor   ffffc60a`1b2c4f50
-  ffffc60a`1a9d7a30  \Driver\TgBus      ffffc60a`1a9d7b80  0000004e
-!DevNode ffffc60a`1a3e1c90 :
+> ffffc60a'1b2c4e00  \Driver\TgSensor   ffffc60a'1b2c4f50
+  ffffc60a'1a9d7a30  \Driver\TgBus      ffffc60a'1a9d7b80  0000004e
+!DevNode ffffc60a'1a3e1c90 :
   DeviceInst is "TGBUS\VID_7467&PID_0001\2&1a2b3c4d&0&00000002"
   ServiceName is "TgSensor"
 ```
@@ -487,3 +487,471 @@ How to read the map against the lecture's 16-step trace (§4.10): steps 1–3 ar
 **8. Does `GUID_DEVINTERFACE_TGSENSOR` tell the app where the sensor is?**
 <details><summary>Answer</summary>No. It's a type tag. The app gives it to the PnP manager (`CM_Get_Device_Interface_List`), which returns the paths of every enabled interface of that type. The path is what gets opened, and it leads to the top of that device's stack.</details>
 
+
+---
+---
+
+Dec 15, 2026:
+
+(Your questions, condensed from your message.)
+
+- A device object seems to be one struct the kernel keeps in RAM. It holds a pointer to the driver, the driver implements the logic through its major-function dispatch table, and the I/O manager calls the dispatch function of that device's driver. But then I don't know what a device object is trying to represent or encapsulate. In a stack the device objects are chained like a linked list, each representing the same device but exposing different functionality.
+- The driver seems to be a `.sys` file compiled from C (I used `sc` before). So the driver isn't a struct in RAM, it's the file we load?
+- I'm now seeing a "driver object table", which seems connected to the `.sys` files.
+- There's an object manager, a separate executive in the kernel. So why does the PnP manager own the device tree? I thought the object manager did that.
+- What does the PnP manager actually do? I can't see the chain of events in the code. When I plug in a device, does it automatically enumerate? Does that create the driver or the device? I always mix up driver and device, and I don't know what the PnP manager creates.
+- PCIe: with I2C you first address the device, so a sweep goes through all possible addresses. With PCIe it seems we aren't doing that. Instead we hit a configuration register location that lives inside the external device, but we don't even have the address of that device.
+
+Answers:
+
+# OS-Win 001 — Follow-up (Dec 15): what I think you're stuck on, and what should unlock it
+
+> **For:** Timothy · **Date:** 2026-12-15 · Self-contained: every struct and snippet used is shown here.
+> Debugger addresses are written `ffffc60a'1b2c4e00`. WinDbg itself prints a backtick there; an apostrophe is used here so markdown doesn't break.
+
+## Core ideas (the answer key)
+
+1. **Five different things get called "the driver" or "the device":** the `.sys` file on disk, the loaded driver code in kernel memory, the **driver object** (one struct per loaded driver), the **device object** (one struct per driver-per-device), and the **devnode** (one struct per hardware device, owned by the PnP manager).
+2. **A driver object is "the driver" as the kernel sees it:** a struct the I/O manager creates when it loads a `.sys` file. It holds the table of entry points (`MajorFunction[]`, `AddDevice`, `DriverUnload`). One per driver, shared by every device that driver serves.
+3. **A device object is "this driver's handle on this one device":** the thing an I/O request (IRP) is *addressed to*. It pairs *which code* (`DriverObject`) with *which state* (`DeviceExtension`) and *where in the stack* (`AttachedDevice`). Your dispatch model is exactly right.
+4. **The object manager owns names, handles and reference counts for every kernel object; the PnP manager owns hardware relationships** (parent, child) in its own private structs, the devnodes. Two different trees answering two different questions.
+5. **Who creates what:** the **I/O manager** creates driver objects (when it loads a `.sys`); **drivers** create device objects (bus driver → PDO, function driver → FDO); the **PnP manager** creates devnodes and *causes* everything else, but creates no driver objects or device objects itself.
+6. **On real hardware, plugging in triggers enumeration automatically:** hardware event → bus driver notices → bus driver tells the PnP manager "my children changed" → the PnP manager runs its loop. In this module, `tgplug.exe` stands in for the first two steps.
+7. **PCIe config access *is* an addressed access, just like I2C:** the device's address is its **position** (bus/device/function), which exists from power-on, plus a **register offset** inside it. I2C: (device address 0x48, register 0x00). PCIe: (01:00.0, register 0x00).
+8. **PCIe has two kinds of address:** the **position address** (bus/device/function), used for configuration from the start, and the **memory address** (BAR), assigned during enumeration and used at run time.
+
+---
+
+## 0. What I think you're struggling with
+
+Reading your message, I see three roots. Almost every question you asked hangs off one of them.
+
+| # | Root | Where it shows up in your message |
+|---|---|---|
+| **R1** | **One word, five things.** "Driver" sometimes means the file, sometimes the loaded code, sometimes the driver object. "Device" sometimes means the hardware, sometimes the device object, sometimes the devnode. Until each has its own name and its own box, the sentences about them can't line up. | "the driver is not a struct in ram, but is rather the file"; "I don't know what a device object actually is"; "I always get those things wrong about the driver or the device" |
+| **R2** | **Who creates what is invisible.** The chain of events lives in three places you never see: the PnP manager, the I/O manager, and KMDF. Your code is only the callbacks, so the code can't show you the chain. | "I don't see the chain of events"; "does that create the driver or create the device?"; "what the plug and play manager is even creating" |
+| **R3** | **"Address" means only memory address to you.** You're treating "the device's address" as the BAR (assigned later), so configuration looks like reaching into a device you have no address for. But there's a second address space, the position address, which exists from power-on. | "we don't even have the address of that external device" |
+
+Plus one smaller one: **two different trees** (the object manager's namespace and the PnP manager's device tree) that you've been treating as one.
+
+That's the same pattern your clicks log keeps finding: you need to know **what each name stands for** before the sentences using it make sense. So this follow-up gives each thing its own name, then its own row in a table, and only then the chains.
+
+Before the corrections: **a lot of your model is right.**
+
+## 1. Your model, checked
+
+| What you said | Verdict | The precise version |
+|---|---|---|
+| A device object is one struct the kernel keeps in RAM | ✅ | It's a `DEVICE_OBJECT` struct in non-paged kernel memory. A **driver** asks for it (`IoCreateDevice`; in KMDF, `WdfDeviceCreate` calls it for you). |
+| It holds a pointer to the driver, and the driver implements the logic through the major-function dispatch table | ✅ | `DeviceObject->DriverObject->MajorFunction[...]`. Exactly that. |
+| When a request comes in, the I/O manager invokes the dispatch function of that device's driver | ✅ | That's literally what `IoCallDriver` does (§2.3). |
+| In a stack, each device object represents the same device but exposes different functionality | 🟡 | Each is a **different driver's layer of responsibility** for the same device. Apps don't choose among them: every request enters at the top and is passed down. "Different functionality" is visible to the drivers, not to apps. |
+| The driver is the `.sys` file, not a struct in RAM | 🟡 | **Both, at different stages:** a file on disk → code loaded into kernel memory → a **driver object** struct describing that loaded code (§3). |
+| The object manager owns the device tree | ❌ | The object manager owns **names and handles**. The PnP manager owns the **device tree** (§4). |
+| Plugging in creates the driver or the device | ❌ | Plugging in makes the PnP manager create a **devnode**. Drivers create **device objects**. The I/O manager creates **driver objects** when it loads a `.sys` (§5). |
+| PCIe config reaches into a device whose address we don't have | ❌ | Bus/device/function **is** its address, a position address that exists from power-on (§6). |
+
+---
+
+## 2. The five things called "device" or "driver"
+
+### 2.1 The table
+
+| # | Name | What it is | Where it lives | Created by | When | How many in this project |
+|---|---|---|---|---|---|---|
+| 1 | **`.sys` file** | The compiled driver: a PE image, same format as an `.exe` | Disk (the driver store) | The compiler; installed by `pnputil` / DrvInst | Build / install | 2: `tgbus.sys`, `tgsensor.sys` |
+| 2 | **Loaded image** | The same code, mapped into kernel memory so the CPU can run it | Kernel memory | The memory manager, at the I/O manager's request | Driver load | 2 (one per `.sys`) |
+| 3 | **Driver object** (`DRIVER_OBJECT`) | "This driver, as the kernel knows it": name + entry-point table + list of its device objects | Kernel memory; named `\Driver\TgSensor` | The **I/O manager** | Driver load, right before `DriverEntry` | 2 |
+| 4 | **Device object** (`DEVICE_OBJECT`) | "This driver's handle on one device": where IRPs are sent | Kernel memory | **A driver** (`IoCreateDevice` / `WdfDeviceCreate`) | Bus driver: during enumeration (PDO). Function driver: in AddDevice (FDO). | Root\TgBus: 1 FDO (+ 1 PDO from the PnP manager's root enumerator). Each sensor: 1 PDO + 1 FDO |
+| 5 | **Devnode** (`DEVICE_NODE`) | "One hardware device", as a node in the device tree: IDs, state, parent/children, pointer to its PDO | Kernel memory, private to the PnP manager | The **PnP manager** | When a bus driver reports a new child | 1 for Root\TgBus + 1 per sensor |
+
+And the hardware itself, the thing in the slot or on the cable, is a sixth item that's not a struct at all.
+
+A test you can use whenever a sentence confuses you: **replace the word "driver" or "device" with the row number it means.** "The PnP manager creates the device" becomes either "creates #5" (true) or "creates #4" (false), and the sentence stops being ambiguous.
+
+### 2.2 The two structs, field by field
+
+Abridged from the Windows Driver Kit header `wdm.h` (fields this lecture doesn't need are left out):
+
+```c
+typedef struct _DRIVER_OBJECT {            // #3: one per loaded driver
+    PDEVICE_OBJECT     DeviceObject;       // first device object THIS driver created (list via NextDevice)
+    PVOID              DriverStart;        // where the loaded image (#2) begins in kernel memory
+    ULONG              DriverSize;
+    PDRIVER_EXTENSION  DriverExtension;    // ->AddDevice: "call me when a PDO needs my FDO"
+    UNICODE_STRING     DriverName;         // L"\\Driver\\TgSensor"
+    PDRIVER_INITIALIZE DriverInit;         // DriverEntry
+    PDRIVER_UNLOAD     DriverUnload;
+    PDRIVER_DISPATCH   MajorFunction[IRP_MJ_MAXIMUM_FUNCTION + 1];   // THE dispatch table
+} DRIVER_OBJECT;
+
+typedef struct _DEVICE_OBJECT {            // #4: one per (driver, device) pair
+    struct _DRIVER_OBJECT *DriverObject;   // WHICH CODE handles IRPs sent here
+    struct _DEVICE_OBJECT *NextDevice;     // next device object created by the SAME driver
+    struct _DEVICE_OBJECT *AttachedDevice; // the device object ABOVE this one in its stack
+    ULONG                  Flags;
+    PVOID                  DeviceExtension;// WHICH STATE: the driver's private data for this device
+    DEVICE_TYPE            DeviceType;
+    CCHAR                  StackSize;      // how many device objects are at or below this one
+    /* ... */
+} DEVICE_OBJECT;
+```
+
+Read those two side by side and the relationship becomes visible:
+
+- The **driver object** holds the **code** (pointers to functions), and it's shared.
+- The **device object** holds **which code** (`DriverObject`) plus **this device's data** (`DeviceExtension`) plus **its position** (`AttachedDevice`).
+
+If you've seen classes and objects: a driver object is like a class's method table, shared by every instance. A device object is like one instance, whose `this` pointer is the `DeviceExtension`. One driver, many device objects. `tgbus.sys` has **one** driver object and **many** device objects: its bus FDO, plus one PDO per plugged-in sensor, all chained through `NextDevice`.
+
+### 2.3 Why IRPs go to device objects, not to drivers
+
+What does a device object *encapsulate*? Answer it by asking where an IRP is sent. It's always sent to a device object:
+
+```c
+// What IoCallDriver boils down to (simplified: the real one also advances the IRP's
+// "stack location", the per-driver parameter slot, and handles a few special cases).
+NTSTATUS IoCallDriver(PDEVICE_OBJECT DeviceObject, PIRP Irp)
+{
+    PIO_STACK_LOCATION sp = IoGetNextIrpStackLocation(Irp);      // this layer's parameters
+    PDRIVER_OBJECT driver = DeviceObject->DriverObject;          // which code?
+    return driver->MajorFunction[sp->MajorFunction](DeviceObject, Irp);   // run it, WITH this device
+}
+```
+
+The dispatch routine receives the **device object** as its first argument. That's how one routine in `tgbus.sys` knows whether a request is for the bus FDO or for sensor #2's PDO: each device object carries its own extension. So a device object is **the address of a (driver, device) pair**. It's the thing you can send an IRP to. That's what it represents.
+
+KMDF adds one twist. In a KMDF driver, `WdfDriverCreate` fills `MajorFunction[]` with **KMDF's own** routines (in `Wdf01000.sys`), and KMDF calls your `Evt…` callbacks from there. That's why you never see a dispatch table in `tgsensor.c`. Illustrative `!drvobj` output for our sensor driver:
+
+```
+kd> !drvobj TgSensor 2
+Driver object (ffffc60a'19e0b8e0) is for:
+ \Driver\TgSensor
+
+DriverEntry:   fffff806'3a2b1010  tgsensor!FxDriverEntry
+DriverUnload:  fffff806'3a2b1200  tgsensor!FxStubDriverUnload
+AddDevice:     fffff806'2f4c5a20  Wdf01000!FxDriver::AddDevice
+
+Dispatch routines:
+[00] IRP_MJ_CREATE                   fffff806'2f4b1010  Wdf01000!FxDevice::DispatchWithLock
+[02] IRP_MJ_CLOSE                    fffff806'2f4b1010  Wdf01000!FxDevice::DispatchWithLock
+[0e] IRP_MJ_DEVICE_CONTROL           fffff806'2f4b1010  Wdf01000!FxDevice::DispatchWithLock
+[0f] IRP_MJ_INTERNAL_DEVICE_CONTROL  fffff806'2f4b1010  Wdf01000!FxDevice::DispatchWithLock
+[1b] IRP_MJ_PNP                      fffff806'2f4b1010  Wdf01000!FxDevice::DispatchWithLock
+```
+
+This is very likely the **"driver object table"** you ran into: the `MajorFunction[]` array, printed one row per IRP type. `FxDriverEntry` is KMDF's small wrapper that the build links in ahead of your `DriverEntry`. Every row pointing into `Wdf01000` is KMDF taking the request and routing it to your callbacks.
+
+### 2.4 The whole picture for one sensor, in memory
+
+```
+ DISK (driver store)      KERNEL MEMORY
+ ───────────────────      ───────────────────────────────────────────────────────────────────────
+
+ tgbus.sys    ─load─►  [tgbus code]     ◄── DriverStart ── DRIVER_OBJECT  \Driver\TgBus
+                                                             MajorFunction[] → Wdf01000 routines
+                                                             DeviceObject → bus FDO → sensor PDO
+                                                                            (chained by NextDevice)
+
+ tgsensor.sys ─load─►  [tgsensor code]  ◄── DriverStart ── DRIVER_OBJECT  \Driver\TgSensor
+                                                             DeviceObject → sensor FDO
+
+ The sensor's stack (DEVICE_OBJECTs):                The sensor's DEVICE_NODE (PnP manager's):
+   sensor FDO   DriverObject = \Driver\TgSensor        TGBUS\VID_7467&PID_0001\...00000002
+       ▲                                               hardware IDs, state,
+       │ AttachedDevice                                parent = the Root\TgBus devnode
+   sensor PDO   DriverObject = \Driver\TgBus   ◄────── points to its PDO
+```
+
+Three kinds of link, three different questions:
+
+- `DriverObject->DeviceObject / NextDevice`: **"which device objects did this driver create?"** (per driver)
+- `DeviceObject->AttachedDevice`: **"what's above me in this device's stack?"** (per device)
+- `DEVICE_NODE → PDO`: **"which stack belongs to this hardware device?"** (per devnode)
+
+---
+
+## 3. From `.sys` file to driver object: the load chain
+
+The `sc` command and the PnP manager are just two different ways of *asking* for the same load. Numbered:
+
+1. **On disk:** `tgsensor.sys` is a file. Nothing in the kernel knows about it yet. A **service key** in the registry (`HKLM\SYSTEM\CurrentControlSet\Services\TgSensor`, created by the INF's `AddService`) says where the file is and that it's a kernel driver.
+2. **Someone asks for it to be loaded:**
+   - `sc start TgCounter` → the Service Control Manager (user mode) → `NtLoadDriver` system call, **or**
+   - the **PnP manager**, because a devnode's installed driver names service `TgSensor`.
+3. **The I/O manager** asks the memory manager to **map the image** into kernel memory, and resolve its imports (e.g. functions from `ntoskrnl.exe`, `Wdf01000.sys`). Now item #2 exists.
+4. **The I/O manager creates the `DRIVER_OBJECT`** (through the object manager, so it gets the name `\Driver\TgSensor`). Now item #3 exists.
+5. **The I/O manager calls `DriverEntry(DriverObject, RegistryPath)`.** The driver fills in its table. For our KMDF driver, that's this:
+
+```c
+NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath)
+{
+    WDF_DRIVER_CONFIG config;
+    WDF_DRIVER_CONFIG_INIT(&config, TgSensorEvtDeviceAdd);   // "call me when you have a device for me"
+    return WdfDriverCreate(DriverObject, RegistryPath, WDF_NO_OBJECT_ATTRIBUTES, &config, WDF_NO_HANDLE);
+    //     ^ KMDF fills DriverObject->MajorFunction[] and DriverExtension->AddDevice for us
+}
+```
+
+6. **What happens next depends on the kind of driver:**
+   - A **legacy** driver (like a lab driver started with `sc`) has no device to wait for, so it **creates its own device object right here** in `DriverEntry`. Illustrative WDM shape:
+     ```c
+     // ILLUSTRATIVE legacy (non-PnP) DriverEntry: nobody will call AddDevice, so make the device yourself.
+     DriverObject->MajorFunction[IRP_MJ_DEVICE_CONTROL] = MyDispatchIoctl;   // fill the table
+     IoCreateDevice(DriverObject, sizeof(MY_EXT), &name, FILE_DEVICE_UNKNOWN, 0, FALSE, &deviceObject);
+     ```
+   - A **PnP** driver creates **nothing** in `DriverEntry`. It waits for the PnP manager to call `AddDevice` with a PDO (§5).
+
+So: **file (#1) → loaded image (#2) → driver object (#3) → `DriverEntry` fills its table → device objects (#4) come later, made by the driver.**
+
+---
+
+## 4. Object manager vs PnP manager: two trees
+
+### 4.1 What each one is for
+
+| | Object manager | PnP manager |
+|---|---|---|
+| Question it answers | "What is this **name** / **handle**, and who may use it?" | "What **hardware** is connected to what, and what state is it in?" |
+| Manages | Every kind of kernel object: processes, threads, files, events, sections, **driver objects, device objects**, symbolic links… | Devnodes, hardware IDs, driver installation, start/stop/remove, resource assignment |
+| Its tree | The **object namespace**: directories like `\Driver`, `\Device`, `\GLOBAL??` | The **device tree**: parent bus → child device |
+| Tree means | "This name is stored in this directory" | "This device was found on this bus" |
+| WinDbg | `!object \Driver` | `!devnode 0 1` |
+
+The object manager is a **general service** that other parts of the kernel use. When the I/O manager creates a driver object or a driver creates a device object, the object manager gives it an object header, a reference count, security, and (optionally) a name. But the object manager has no idea that one device object is "the child of" another, or that a sensor sits on a TG bus. **That relationship isn't a naming relationship, so it isn't the object manager's business.** The PnP manager keeps it in its own `DEVICE_NODE` structs (linked parent / child / sibling), which aren't object-manager objects at all.
+
+### 4.2 The two trees, side by side
+
+```
+ OBJECT NAMESPACE (object manager)            DEVICE TREE (PnP manager)
+ "where is this name filed?"                  "what is connected to what?"
+
+ \                                            HTREE\ROOT\0                  (root devnode)
+ ├── Driver                                   └── ROOT\SYSTEM\0001          (Root\TgBus)
+ │   ├── TgBus     ← DRIVER_OBJECT                ├── TGBUS\...\00000001    PDO = \Device\0000004d
+ │   └── TgSensor  ← DRIVER_OBJECT                └── TGBUS\...\00000002    PDO = \Device\0000004e
+ ├── Device
+ │   ├── 0000004d  ← sensor #1's PDO
+ │   └── 0000004e  ← sensor #2's PDO
+ └── GLOBAL??
+     └── TGBUS#VID_7467&PID_0001#...#{161a90e9-...}   ← symbolic link → \Device\0000004e
+```
+
+The two trees **meet at device objects**. A device object is an object-manager object (so it can have a name like `\Device\0000004e`), *and* it's what a devnode points to.
+
+This also finishes the story of the **interface path** from the main lecture. When `tgfind.exe` opens `\\?\TGBUS#VID_7467&PID_0001#...#{161a90e9-...}`:
+
+1. The **object manager** resolves the name: it's a symbolic link in `\GLOBAL??` pointing to `\Device\0000004e`, sensor #2's **PDO**.
+2. The **I/O manager** doesn't send the create request to the PDO itself. It sends it to the **top of the stack attached to that PDO**, the FDO from `tgsensor.sys`.
+
+Object manager: names. I/O manager: requests. PnP manager: hardware relationships.
+
+---
+
+## 5. What the PnP manager actually does (and what it doesn't create)
+
+### 5.1 Who creates what
+
+| Thing | Created by | Triggered by | In this project's code |
+|---|---|---|---|
+| **Devnode** (#5) | **PnP manager** | A bus driver reports a new child | Not in our code (inside the kernel) |
+| **PDO** (#4, bottom) | **Bus driver** | The PnP manager asks "who are your children?" | `TgBusEvtChildListCreateDevice` → `WdfDeviceCreate` |
+| **Driver object** (#3) | **I/O manager** | The PnP manager needs a driver that isn't loaded yet | Not in our code; our `DriverEntry` runs right after |
+| **FDO** (#4, top) | **Function driver** | The PnP manager calls its AddDevice with the PDO | `TgSensorEvtDeviceAdd` → `WdfDeviceCreate` |
+| Registry entries (`Enum\...`, `Services\...`) | PnP manager + DrvInst (user mode) | New devnode / driver install | `tgsensor.inf` describes what to write |
+
+The PnP manager **creates devnodes and orchestrates**. It never creates a driver object or a device object itself. A mnemonic:
+
+> **Devices are found. Drivers are chosen. Drivers make device objects. The PnP manager makes devnodes. The I/O manager makes driver objects when it loads a `.sys`.**
+
+### 5.2 The chain you can't see in the code
+
+You don't see the chain because **it's the PnP manager's loop**, and your code is only the callbacks it reaches. Here's that loop written out as pseudo-code. It's **illustrative**: the real code is spread across many functions and runs asynchronously on worker threads, but the order is right:
+
+```c
+// ILLUSTRATIVE PSEUDO-CODE: what the PnP manager does after a bus driver says "my children changed".
+void PnpEnumerateChildren(DEVICE_NODE *parent)
+{
+    // (a) Ask the bus. The IRP enters at the TOP of the parent's stack; for TG, KMDF in tgbus.sys answers.
+    DEVICE_RELATIONS *kids = SendPnpIrp(TopOf(parent->Pdo), IRP_MN_QUERY_DEVICE_RELATIONS, BusRelations);
+                                         // ^ during this, KMDF calls TgBusEvtChildListCreateDevice -> new PDOs
+
+    for (each pdo in kids) {
+        if (HasDeviceNode(pdo)) continue;                        // seen before: nothing to do
+
+        // (b) Create the devnode and ask the PDO who it is.
+        DEVICE_NODE *dn = NewDeviceNode(parent, pdo);            // <-- the ONE thing the PnP manager creates
+        dn->DeviceId    = SendPnpIrp(pdo, IRP_MN_QUERY_ID, BusQueryDeviceID);
+        dn->HardwareIds = SendPnpIrp(pdo, IRP_MN_QUERY_ID, BusQueryHardwareIDs);
+        dn->InstanceId  = SendPnpIrp(pdo, IRP_MN_QUERY_ID, BusQueryInstanceID);
+        dn->Caps        = SendPnpIrp(pdo, IRP_MN_QUERY_CAPABILITIES);
+
+        // (c) Make sure a driver is installed for it (user mode: Plug and Play service -> DrvInst.exe).
+        if (!DriverInstalledFor(dn))
+            AskUserModeToInstallDriver(dn);                      // matches INFs against HardwareIds
+
+        // (d) Load the function driver if needed: I/O manager maps tgsensor.sys,
+        //     creates DRIVER_OBJECT \Driver\TgSensor, calls its DriverEntry.
+        DRIVER_OBJECT *fn = LoadDriverIfNeeded(ServiceOf(dn));   // "TgSensor"
+
+        // (e) Let the driver build its layer of the stack.
+        fn->DriverExtension->AddDevice(fn, pdo);                 // -> TgSensorEvtDeviceAdd -> FDO created, attached
+
+        // (f) Give it resources and start it. START goes down the stack; the PDO completes it first.
+        CM_RESOURCE_LIST *res = AssignResources(dn);             // BARs/interrupts for PCI; none for TG
+        SendPnpIrp(TopOf(pdo), IRP_MN_START_DEVICE, res);        // -> TgSensorEvtPrepareHardware
+
+        // (g) The new device might itself be a bus. Recurse.
+        PnpEnumerateChildren(dn);
+    }
+}
+```
+
+Mapped onto our code and the main lecture's 16-step trace:
+
+| Pseudo-code | Our code that runs | Main lecture trace step |
+|---|---|---|
+| trigger | `TgBusReportPresent` → `WdfChildListAddOrUpdateChildDescriptionAsPresent` | 3 |
+| (a) | `TgBusEvtChildListCreateDevice` | 4–5 |
+| (b) | KMDF answers from what the create callback set | 6 |
+| (c) | nothing of ours runs; DrvInst reads `tgsensor.inf` | 7–8 |
+| (d) | `DriverEntry` in `tgsensor.c` | 9 |
+| (e) | `TgSensorEvtDeviceAdd` | 10 |
+| (f) | `TgSensorEvtPrepareHardware` → `TgPdoEvtIoInternalDeviceControl` | 11–12 |
+| after (f) | KMDF enables the interface → `tgfind watch` prints ARRIVAL | 13–14 |
+
+### 5.3 Does plugging in enumerate automatically?
+
+**Yes, on real hardware.** The chain is:
+
+1. **Physical event:** you plug in a USB device; the hub's port sees the voltage change.
+2. **Hardware notification:** the hub reports a port-status change; the USB controller raises an interrupt.
+3. **The bus driver notices** (its interrupt handling runs, it reads the port status) and calls `IoInvalidateDeviceRelations` on its devnode: "my children changed".
+4. **The PnP manager runs the loop above.**
+
+In this module, **`tgplug.exe` stands in for steps 1–2** (there's no real cable on a software bus). The bus driver's reaction, step 3, is real code: `TgBusReportPresent`. Everything from step 4 onward is exactly what happens for a real device.
+
+---
+
+## 6. PCIe: you do have the address. There are two kinds.
+
+### 6.1 Your I2C picture is the right picture
+
+Look at how you read a register on an I2C temperature sensor:
+
+```
+ START  [ 0x48 | W ]  [ register 0x00 ]  RESTART  [ 0x48 | R ]  [ data ]  STOP
+          ▲                  ▲
+          device address     register inside that device
+```
+
+Two levels: **which device**, then **which register inside it**. And the device address `0x48` is known **before anything is configured**, because it's fixed by the chip and its address pins.
+
+A PCIe configuration read has exactly the same two levels:
+
+```
+ [ CfgRd   bus 01 : device 00 : function 0   register 0x00 ]  →  [ Completion  data = 0x00017467 ]
+             ▲                                   ▲
+             device address (position)           register inside that device
+```
+
+| | I2C | PCIe configuration |
+|---|---|---|
+| **Which device** | 7-bit address (e.g. `0x48`) | Bus : device : function (e.g. `01:00.0`) |
+| Where that address comes from | Fixed in the chip (plus address pins) | **The device's position in the PCIe tree**: which bus it's on, which slot |
+| Known before configuration? | Yes | Yes. That's the whole point |
+| **Which register** | Register byte you send after the address | Register offset inside the device's 4 KB config block (`0x00` = vendor/device ID) |
+| Sweep | Try addresses `0x08..0x77`, watch for ACK | Try every bus:device:function, watch for a completion (absent → all ones) |
+
+So when you write "we are trying to hit this configuration register location, but we don't even have the address of that external device", the fix is: **the bus/device/function *is* the address of the external device.** "Register 0x00" is the location *inside* it. The scan really is a sweep, over positions instead of 7-bit numbers.
+
+### 6.2 Why the position address exists from power-on
+
+PCIe links are **point-to-point**: each link has exactly two ends. So "which device on this link?" is never a question. Behind a given port there's one device, and it's always device number 0. A device's position is fully described by **which bus it's on** (bus number) plus **which function** of it you mean.
+
+- **Bus 0** is wired to the root complex. It exists at power-on.
+- **Every other bus number** sits behind a bridge or switch port. Software hands those numbers out during the scan, top-down: "the bus behind this port is bus 1" (written into the port's secondary/subordinate registers, exactly what `configure_bridge` did in the simulation).
+- The device **doesn't need to know its own address in advance.** It accepts the configuration request that arrives on its link and remembers the bus and device number from it. (The PCIe spec requires a function to capture its bus and device numbers from the configuration writes it receives.)
+
+How the packet finds the TG sensor at `01:00.0`:
+
+```
+ CPU ─► root complex ─────────────────────────► root port / bridge ─────────────► TG sensor
+        "bus 1 is behind the port whose          secondary=1, subordinate=1         (only device on
+         range is 1..1 → send it there"          "bus 1 is my own link →            this link: it's
+                                                  deliver as a local (Type 0)       device 0, it
+                                                  config request"                   accepts it)
+```
+
+Each hop compares the **bus number** in the packet against the range software programmed. That's routing by position, the `route_config()` function from the simulation, reproduced here:
+
+```c
+// From hardware_sim/bus.c: a bridge forwards a config access only for bus numbers
+// in [secondary, subordinate], which SOFTWARE wrote into it.
+static pci_device *route_config(pci_bus *bus, uint8_t this_bus_no, uint8_t target_bus, uint8_t dev)
+{
+    if (target_bus == this_bus_no)
+        return bus->slot[dev];                      // we're on the right bus: pick by device number
+    for (int i = 0; i < 32; i++) {
+        pci_device *d = bus->slot[i];
+        if (!d || !d->secondary) continue;          // only bridges forward
+        uint32_t buses = dev_cfg_read32(d, PCI_BRIDGE_BUSES);
+        uint8_t secondary   = (buses >> 8) & 0xFF;
+        uint8_t subordinate = (buses >> 16) & 0xFF;
+        if (secondary != 0 && target_bus >= secondary && target_bus <= subordinate)
+            return route_config(d->secondary, secondary, target_bus, dev);
+    }
+    return NULL;                                    // nobody there → caller returns all ones
+}
+```
+
+### 6.3 Where the "memory address" fits: the second kind
+
+| | Position address (configuration) | Memory address (BAR) |
+|---|---|---|
+| Form | bus : device : function + register offset | A physical address, e.g. `0xC0100008` |
+| Exists | From power-on (bus 0) / as soon as a bridge's bus range is programmed | Only after software writes the BAR during enumeration |
+| Used for | Discovering and configuring: IDs, BAR sizing, enabling | Run-time register access by the driver |
+| Routed by | Bus number ranges in bridges | Address windows in bridges + each device's BAR comparators |
+
+**ECAM** ties them together. The CPU can only issue memory loads, so the position address is *spelled* as a memory address inside a special window:
+
+```
+ ECAM address = ECAM_BASE + (bus << 20) + (device << 15) + (function << 12) + register
+              = 0xE0000000 + (1 << 20)  + 0             + 0                + 0x000     (illustrative base)
+              = 0xE0100000   → the root complex turns this into  [CfgRd 01:00.0 reg 0x00]
+```
+
+So the "predetermined location" you noticed is predetermined **inside** each device (register `0x00` is always the vendor ID). The bus/device/function bits in the ECAM address choose **which** device. Every device has its own 4 KB slot in that window, at a position computed from where it's plugged in.
+
+**Your original question, answered in one line:** you never reach into a device without its address. Configuration uses the device's position address, which exists before any memory address is assigned, and one of the first things configuration does is give it a memory address (the BAR) for later.
+
+---
+
+## 7. Self-check
+
+**1. Name the five things that get called "driver" or "device", and say who creates each.**
+<details><summary>Answer</summary>The .sys file (compiler / installer); the loaded image (memory manager, at the I/O manager's request); the driver object (I/O manager, at load time); the device object (a driver: bus driver → PDO, function driver → FDO); the devnode (PnP manager, when a bus reports a new child).</details>
+
+**2. `tgbus.sys` is loaded and three sensors are plugged in. How many driver objects belong to it, and how many device objects does it own?**
+<details><summary>Answer</summary>One driver object (\Driver\TgBus). Four device objects: its bus FDO plus one PDO per sensor, chained through NextDevice. (The PDO under Root\TgBus belongs to the PnP manager's root enumerator, not to tgbus.sys.)</details>
+
+**3. How does one dispatch routine in `tgbus.sys` know whether a request is for the bus or for sensor #2?**
+<details><summary>Answer</summary>IoCallDriver passes the device object as the first argument. Each device object has its own DeviceExtension (in KMDF, its own context and queues), so the same code acts on different state.</details>
+
+**4. Which manager resolves the interface path `\\?\TGBUS#...`, and which one decides that the create request goes to tgsensor's FDO rather than the PDO?**
+<details><summary>Answer</summary>The object manager resolves the name (a symbolic link in \GLOBAL?? to the PDO's name, e.g. \Device\0000004e). The I/O manager sends the request to the top of the stack attached to that device object, the FDO.</details>
+
+**5. Does the PnP manager create the FDO? If not, what exactly does it do to make the FDO exist?**
+<details><summary>Answer</summary>No. It makes sure the function driver is installed and loaded (the I/O manager creates the driver object and runs DriverEntry), then calls the driver's AddDevice with the PDO. The driver creates the FDO (WdfDeviceCreate) and attaches it on top of the PDO.</details>
+
+**6. On real USB hardware, what replaces `tgplug.exe`?**
+<details><summary>Answer</summary>The physical plug-in, detected by the hub (port status change), signalled by an interrupt, noticed by the hub's bus driver, which then calls IoInvalidateDeviceRelations. From there the PnP manager's loop is identical.</details>
+
+**7. Fill in the analogy: an I2C register read is (device 0x48, register 0x00). A PCIe config read of the TG sensor's vendor ID is (____, ____).**
+<details><summary>Answer</summary>(bus 01 : device 00 : function 0, register 0x00). The first part is the device's position address; the second is the register inside it.</details>
+
+**8. Why can the root complex route a config read to bus 1 before the TG sensor has any memory address, and when can it NOT?**
+<details><summary>Answer</summary>Config requests are routed by bus number, not memory address, so no BAR is needed. It can't reach bus 1 until software has programmed the bridge in front of it with a secondary..subordinate range that includes 1. Until then, reads of 01:00.0 return all ones.</details>
+
+**9. Say it back (recall prompt for a walk):** *"Trace what gets created, by whom, and in what order, from the moment a TG sensor is plugged in until `tgfind` can open it. Use the five names, never just 'the driver' or 'the device'."*
