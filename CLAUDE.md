@@ -38,6 +38,10 @@ Some sub folders here are **knowledge domains** rather than projects (for exampl
 - `concept_notes/`: **short, issue-focused concept explanations** that answer my questions while I work through an implementation document. Each note gives just enough understanding to unblock the next step, plus next steps. **These are not full lectures.** Deep, comprehensive lectures belong in the regular domain folders under `lectures/`. When I ask a question about an issue, append it to the current Q&A file (e.g., `001-questions_from_the_issue_shortlist.md`) and update its index.
 - `private/`: git-ignored. Candid observations about me that I copy to a private repo. Never reference its contents in public files.
 
+## lectures/operating_systems (concepts investigated through code)
+
+`lectures/operating_systems/` holds code-first concept modules, split into `windows/` and `linux/`. Each module is a folder `NNN-concept_name/` containing ONE self-contained lecture (`NNN-concept_name.md`, every discussed snippet inline), a `README.md` file map, and runnable code with one file per actor (device, bus, kernel component, driver, app). Simulate only what can't run for real (silicon); everything else is real OS code. **Read `lectures/operating_systems/README.md` before adding a module.**
+
 # project_ideas 
 
 Within this folder, this is where I will have you go and actually generate more documentation. The idea with this folder is I will be able to describe the general idea of a project which I’m having and I want you to go and create a full lecture document outlining all of the important concepts, which I will need to have an understanding of to be able to start implementing this project.

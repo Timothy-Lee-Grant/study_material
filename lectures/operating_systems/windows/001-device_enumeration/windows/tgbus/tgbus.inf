@@ -1,0 +1,65 @@
+;
+; tgbus.inf - installs tgbus.sys as the function driver of a ROOT-enumerated device "Root\TgBus".
+;
+; Nothing physical reports Root\TgBus. You create that device node by hand (devgen or devcon,
+; see the README), the PnP manager's ROOT enumerator reports it, and this INF matches it.
+; From then on tgbus.sys is a bus driver for the children it reports.
+;
+; $KMDFVERSION$ is replaced by the WDK's stampinf tool when Visual Studio builds the project.
+;
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = System
+ClassGuid   = {4d36e97d-e325-11ce-bfc1-08002be10318}   ; the built-in "System devices" class
+Provider    = %ProviderName%
+CatalogFile = tgbus.cat
+DriverVer   = 12/12/2026,1.0.0.0
+PnpLockdown = 1
+
+[DestinationDirs]
+DefaultDestDir = 13                ; 13 = run the driver from the driver store
+
+[SourceDisksNames]
+1 = %DiskName%
+
+[SourceDisksFiles]
+tgbus.sys = 1
+
+; ---- Which hardware IDs this package claims --------------------------------------------------
+[Manufacturer]
+%ProviderName% = TgModels, NTamd64.10.0...16299, NTarm64.10.0...16299
+
+[TgModels.NTamd64.10.0...16299]
+%TgBus.DeviceDesc% = TgBus_Install, Root\TgBus
+
+[TgModels.NTarm64.10.0...16299]
+%TgBus.DeviceDesc% = TgBus_Install, Root\TgBus
+
+; ---- What installing it does -----------------------------------------------------------------
+[TgBus_Install.NT]
+CopyFiles = TgBus_CopyFiles
+
+[TgBus_CopyFiles]
+tgbus.sys
+
+[TgBus_Install.NT.Services]
+AddService = TgBus, 0x00000002, TgBus_Service     ; 0x2 = this service is the device's function driver
+
+[TgBus_Service]
+DisplayName   = %TgBus.SvcDesc%
+ServiceType   = 1                  ; SERVICE_KERNEL_DRIVER
+StartType     = 3                  ; SERVICE_DEMAND_START: PnP loads it when a matching device appears
+ErrorControl  = 1                  ; SERVICE_ERROR_NORMAL
+ServiceBinary = %13%\tgbus.sys
+
+[TgBus_Install.NT.Wdf]
+KmdfService = TgBus, TgBus_WdfSection
+
+[TgBus_WdfSection]
+KmdfLibraryVersion = $KMDFVERSION$
+
+[Strings]
+ProviderName     = "TG Course"
+DiskName         = "TG Bus Installation Disk"
+TgBus.DeviceDesc = "TG Software Bus"
+TgBus.SvcDesc    = "TG Software Bus Driver"

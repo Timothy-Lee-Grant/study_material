@@ -16,6 +16,7 @@
 | **Weekly recap** (LeetCode) | `lectures/leetcode/recaps/YYYY-MM-DD_week_recap.md` (week starts Monday) | After each recall check that week, **append** an entry with only what his recall shows he needs (gaps, misconceptions, flagged doubts, deeper derivations). Never edit read lectures. Don't pad: a solid topic gets one line. He reads it at the end of the week |
 | **Problem deep dive** (LeetCode) | `lectures/leetcode/problem_deep_dives/NNN-<number>_<slug>.md` | One lecture per problem he attempted and struggled with: analyze his attempt, trace each gap to its root concept, teach the roots. Full procedure in that folder's `CLAUDE.md` |
 | Short issue-focused Q&A | `lectures/open_source/concept_notes/` | append to the current Q&A file (see CLAUDE.md) |
+| **Code-first OS concept module** | `lectures/operating_systems/{windows,linux}/NNN-concept_name/` | One folder per concept: lecture `NNN-concept_name.md` (all snippets inline) + `README.md` + code, one file per actor. Conventions in `lectures/operating_systems/README.md`. Same number/name in both OS folders when they pair |
 
 When adding a lecture to a folder with a roadmap (e.g. `lectures/dotnet/001` §23), **update the roadmap and the "next lecture" lines** of neighboring lectures.
 
@@ -100,6 +101,7 @@ Direct, warm, candid, second person ("you"). Plain English, short sentences, con
 
 | Date | Change | Evidence |
 |---|---|---|
+| 2026-12-12 | §1: added code-first OS concept modules (`lectures/operating_systems/`). | His request 2026-12-12: see actual code for device, driver, OS and app, with the lecture walking through it |
 | 2026-11-11 | §4: lectures must be fully self-contained (all code inline; no assumption he built/ran/read a project or lab). | His explicit standing request 2026-11-11 |
 | 2026-11-06 | Added problem deep dives (§1): one lecture per struggled-with problem, procedure in `lectures/leetcode/problem_deep_dives/CLAUDE.md`. | His request 2026-11-06 |
 | 2026-10-21 | Added per-domain understanding trackers (`private/understanding/`): read before writing a lecture in that domain and weave open misconceptions in. | His request after the 10-21 recall check |
