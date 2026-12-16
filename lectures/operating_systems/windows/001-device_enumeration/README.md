@@ -2,7 +2,7 @@
 
 **Read:** [`001-device_enumeration.md`](001-device_enumeration.md). The lecture includes every snippet it discusses, so you don't need to open the files below to follow it. They're here so you can run things.
 
-**Follow-up Q&A:** [`questions_answered.md`](questions_answered.md) answers `questions.md` (config space vs RAM and PCIe's three channels, device stacks, GUIDs) and has an ASCII map of every component and communication channel in this module.
+**Follow-up Q&A:** [`questions.md`](questions.md) holds your questions with the answers under each batch (Dec 12: config space vs RAM, device stacks, GUIDs, plus an ASCII map of every component and channel; Dec 15: driver vs device objects vs devnodes, object manager vs PnP manager, what the PnP manager creates, PCIe position vs memory addresses).
 
 **Question this module answers:** how does a device get found, configured, matched to a driver, and opened, and who does each step?
 
