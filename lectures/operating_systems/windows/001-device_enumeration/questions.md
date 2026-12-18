@@ -955,3 +955,312 @@ So the "predetermined location" you noticed is predetermined **inside** each dev
 <details><summary>Answer</summary>Config requests are routed by bus number, not memory address, so no BAR is needed. It can't reach bus 1 until software has programmed the bridge in front of it with a secondary..subordinate range that includes 1. Until then, reads of 01:00.0 return all ones.</details>
 
 **9. Say it back (recall prompt for a walk):** *"Trace what gets created, by whom, and in what order, from the moment a TG sensor is plugged in until `tgfind` can open it. Use the five names, never just 'the driver' or 'the device'."*
+
+---
+---
+
+Dec 17, 2026:
+
+(Your talk-through, condensed into the claims it makes. The full text was a pasted voice note.)
+
+1. Surprised that a driver object points to a device object ("the first device that driver created"). I thought drivers were mostly independent of their devices.
+2. A device object has pointers to the device immediately above and immediately below, plus a pointer to its driver object. `NextDevice` is "created by the same driver", so one driver creates and fills out all the devices in this chain.
+3. USB example: the USB driver has one driver object; the I/O manager allocates it and passes it to `DriverEntry`, which fills in the fields.
+4. Who loaded it? Guess: the PnP manager noticed the hub was plugged in, checked the INF files for that hardware, found the `.sys` file, and called `DriverEntry`.
+5. At that point there's a driver object at `\Driver\TgBus` but no device yet, so I don't understand who created the device object its `DeviceObject` field points to, or why it points at one specific one.
+6. Plug in a mouse: the hub driver gets the hardware interrupt and notices it must load the mouse's driver. It "invalidates all of its children", the most compatible INF is found, and the PnP manager creates the mouse's driver object and calls its `DriverEntry`. Now there are two driver objects in kernel memory.
+7. Next the linked list that acts as a stack gets built. It's not a LeetCode push/pop stack; it's a linked list showing the direction of flow, like ASP.NET Core middleware.
+8. The same driver code can process many IRPs at the same time, which is OK because we have separate *something*.
+9. The I/O manager creates the IRP and calls the dispatch function of the first driver in the stack. Going down, "the driver remains constant and we go through the devices"?
+10. `IoCallDriver` seems to take the same IRP and the same device object on every call and get a different `IO_STACK_LOCATION` each time, so we recursively go down the *same* driver's dispatch table, only possibly calling a different function based on the IRP's frame?
+
+Answers:
+
+# OS-Win 001 — Follow-up (Dec 17): your talk-through, checked
+
+> **For:** Timothy · **Date:** 2026-12-17 · Self-contained: every struct and snippet used is shown here.
+
+## Core ideas (the answer key)
+
+1. **A device object sits on two different chains:** `NextDevice` links all device objects made by **one driver** (across many devices); the stack links the device objects of **one device** (made by **different drivers**). Mixing these two up is the single biggest correction here.
+2. **`DriverObject->DeviceObject` is bookkeeping, not a link to "the" device:** it's the head of the list of device objects this driver has created so far. It's `NULL` until the driver creates one, and the I/O manager maintains it for the driver.
+3. **Driver *code* stays independent of any particular device;** the driver *object* just keeps a list of the instances it currently serves.
+4. **A bus driver doesn't load drivers.** When a device appears, it only reports "my list of children is stale" (`IoInvalidateDeviceRelations`), then creates a **PDO** when the PnP manager asks.
+5. **The I/O manager creates driver objects** (at the PnP manager's request). The PnP manager creates devnodes.
+6. **The step your trace skipped:** after the mouse driver's `DriverEntry`, the PnP manager calls its **AddDevice** with the mouse's PDO. That's where the mouse's FDO is created and stacked on the PDO.
+7. **Going down a stack, the driver changes at every layer:** each device object points to a *different* driver object. The IRP stays the same; the device object, and therefore the driver, changes at each hop.
+8. **An IRP carries one `IO_STACK_LOCATION` per layer:** a parameter slot for each driver it will visit. That array is the part of the I/O system that really behaves like a stack.
+9. **Your middleware comparison is a good one:** each layer can handle the request, change it, pass it down, and run code on the way back up (a completion routine, like code after `await next()`).
+
+---
+
+## 1. Your claims, checked
+
+| # | Your claim | Verdict | Precise version |
+|---|---|---|---|
+| 1 | A driver object points to the first device it created, though drivers seem independent of devices | ✅ fact, ❓ the surprise is fair | Both are true: the *code* is device-independent, and the *driver object* keeps a list of the instances it currently serves (§2). |
+| 2a | A device object has pointers to the device above and below | 🟡 | The documented struct has only **above** (`AttachedDevice`). The **below** pointer is kept by the driver that attached (KMDF keeps it for you: `WdfDeviceGetIoTarget`). |
+| 2b | `NextDevice` = same driver, so one driver creates all the devices in the chain | ❌ | Two different chains. `NextDevice` = **all device objects of one driver**. The stack = **one device's** device objects, from **different** drivers (§2.2). |
+| 3 | The I/O manager allocates the driver object and passes it to `DriverEntry`, which fills it in | ✅ | Exactly. |
+| 4 | The PnP manager noticed the hub, checked INFs, found the `.sys`, called `DriverEntry` | 🟡 | The **parent bus driver** noticed and reported it. The **INF match** happens once at install time (user mode, DrvInst). The **I/O manager** maps the `.sys`, creates the driver object and calls `DriverEntry`. The PnP manager *requests* the load. |
+| 5 | Driver object exists, no device yet, so who made the device object it points to? | ✅ + answered | Correct: at that moment `DriverObject->DeviceObject` is **`NULL`**. Nothing has been created yet. It gets filled in later, when the driver itself creates a device object (§2.1). |
+| 6a | The hub driver gets the interrupt and notices it must load the mouse's driver | ❌ | The hub driver only **reports a change**. It never loads drivers or reads INFs. |
+| 6b | "Invalidate all of its children" | 🟡 | `IoInvalidateDeviceRelations(hubPdo, BusRelations)`: it invalidates the **list** of children ("my list is out of date, ask me again"), not the children themselves. Existing children aren't touched. |
+| 6c | The PnP manager creates the mouse's driver object | ❌ | The I/O manager does, at the PnP manager's request. |
+| 6d | Then there are two driver objects | ✅ | Yes (a real USB mouse involves several more; see §3.2). |
+| 6e | (Missing step) | — | Before `DriverEntry`, the hub driver created the mouse's **PDO**. After `DriverEntry`, the PnP manager calls the mouse driver's **AddDevice(PDO)**, which creates the **FDO** and attaches it. Without those two steps there's no stack (§3). |
+| 7 | Not a push/pop stack; a linked list that gives the direction of flow, like ASP.NET Core middleware | ✅ | A strong comparison. §4 shows where it holds exactly and where it differs. |
+| 8 | Same driver code, many IRPs at once, OK because "separate something" | ✅ (fill in the blank) | Separate **IRPs** (each request's own parameters and buffers), separate **device objects/extensions** (each device's own state), separate **threads** (each with its own call stack). Data shared between them still needs a lock. |
+| 9 | Going down, the driver stays constant and we move through the devices | ❌ | The **IRP** stays constant. Each hop goes to the next **device object**, which belongs to a **different driver** (§5). |
+| 10 | `IoCallDriver` gets the same IRP and the same device object each call; we recurse into the same driver's table | ❌ (close) | Same **IRP**, yes. The **device object is the next-lower one**, passed in by the caller, so its `DriverObject` is a different driver with a different table. The `IO_STACK_LOCATION` changes too: one slot per layer (§5). |
+
+---
+
+## 2. Why a driver object points to a device object
+
+### 2.1 What the field is
+
+From `wdm.h` (abridged):
+
+```c
+typedef struct _DRIVER_OBJECT {
+    PDEVICE_OBJECT DeviceObject;      // HEAD of the list of device objects THIS driver has created.
+                                      // NULL right after DriverEntry starts. The I/O manager links
+                                      // each new device object in when the driver calls IoCreateDevice,
+                                      // and unlinks it on IoDeleteDevice.
+    /* ... DriverStart, DriverExtension (->AddDevice), DriverName, DriverUnload ... */
+    PDRIVER_DISPATCH MajorFunction[IRP_MJ_MAXIMUM_FUNCTION + 1];
+} DRIVER_OBJECT;
+
+typedef struct _DEVICE_OBJECT {
+    struct _DRIVER_OBJECT *DriverObject;    // the driver whose code handles IRPs sent HERE
+    struct _DEVICE_OBJECT *NextDevice;      // next device object created by the SAME driver  (horizontal)
+    struct _DEVICE_OBJECT *AttachedDevice;  // device object ABOVE this one in ITS stack       (vertical)
+    PVOID                  DeviceExtension; // this device's state, for this driver
+    /* ... */
+} DEVICE_OBJECT;
+```
+
+So your "who created this random device object?" moment came from looking at the field too early. At that point it's empty. Here's how it gets filled for `tgbus.sys`:
+
+1. **Load:** the I/O manager creates `\Driver\TgBus`; `DeviceObject = NULL`. `DriverEntry` runs and fills in the table. Still `NULL`.
+2. **AddDevice for Root\TgBus:** the driver creates its **bus FDO**. The I/O manager links it in: `DeviceObject = bus FDO`.
+3. **A sensor is reported, and the PnP manager asks for children:** the driver creates a **PDO for sensor #1**. It's linked into the same list: `bus FDO → (NextDevice) → sensor #1 PDO`.
+4. **Another sensor:** `... → sensor #2 PDO`. (The order inside the list is an implementation detail; what matters is that it holds every device object this driver currently owns.)
+
+"The first device that driver created" is the doc's shorthand for "the head of the list".
+
+### 2.2 Why that list exists
+
+The I/O manager needs to answer **"which device objects does this driver still own?"**, and a driver's code never has to walk the list itself. The main use: **a driver can't be unloaded while any device object it created still exists**, because an IRP might still arrive at it and jump into code that's no longer in memory. Debuggers use the list too: `!drvobj TgBus 1` lists exactly these device objects.
+
+That matches your instinct. The **code** is independent of devices, and one copy serves them all. The **driver object** is a record of the loaded driver, and part of that record is "the instances I'm serving right now".
+
+### 2.3 The two chains, drawn as a grid
+
+This is the picture behind claim 2b. **Columns are drivers** (the `NextDevice` chains). **Rows are device stacks** (the `AttachedDevice` chains). Every box is one device object, and it sits on exactly one chain of each kind:
+
+```
+                        \Driver\TgSensor        \Driver\TgBus            root enumerator (PnP mgr)
+                        DeviceObject list       DeviceObject list        DeviceObject list
+                               │                       │                         │
+                               │                       ▼                         ▼
+ Root\TgBus's stack            │                 [ bus FDO ] ◄────────────── [ root PDO ]
+                               │                       │
+                               ▼                       ▼ NextDevice
+ sensor #1's stack      [ sensor #1 FDO ] ◄──── [ sensor #1 PDO ]
+                               │                       │
+                               ▼ NextDevice            ▼ NextDevice
+ sensor #2's stack      [ sensor #2 FDO ] ◄──── [ sensor #2 PDO ]
+
+   ◄────  = AttachedDevice: from a device object to the one ABOVE it in the same stack (a row)
+   ▼      = DeviceObject / NextDevice: the next device object made by the SAME driver (a column)
+```
+
+The same information as a table:
+
+| Device object | Created by (its `DriverObject`) | In which driver's `NextDevice` list | In which stack | Above it (`AttachedDevice`) |
+|---|---|---|---|---|
+| root PDO | PnP manager's root enumerator | root enumerator's | Root\TgBus | bus FDO |
+| bus FDO | tgbus.sys | **tgbus.sys** | Root\TgBus | — (top) |
+| sensor #1 PDO | tgbus.sys | **tgbus.sys** | sensor #1 | sensor #1 FDO |
+| sensor #1 FDO | tgsensor.sys | **tgsensor.sys** | sensor #1 | — (top) |
+| sensor #2 PDO | tgbus.sys | **tgbus.sys** | sensor #2 | sensor #2 FDO |
+| sensor #2 FDO | tgsensor.sys | **tgsensor.sys** | sensor #2 | — (top) |
+
+Read down the "created by" column: **the bus FDO and both sensor PDOs belong to `tgbus.sys`, yet they're in three different stacks.** And each sensor's stack holds objects from **two different drivers**. So "one driver creates all the devices in this chain" is backwards for stacks. A stack is almost always *several* drivers. A `NextDevice` chain is always *one* driver, spread across *several* stacks.
+
+---
+
+## 3. The USB mouse, corrected step by step
+
+### 3.1 Your story, with the missing steps added
+
+Starting point: the hub's own stack already exists and is started (hub PDO from the layer below, hub FDO from the hub driver). Nothing is plugged into port 3.
+
+1. **Hardware:** you plug in the mouse. The hub sees the port's state change and reports it; an interrupt brings the news into the kernel. *(Your version: ✅.)*
+2. **The hub driver** reads the port status: "port 3: new device". It talks to the mouse just enough to **read its descriptor** (vendor ID, product ID, class), then calls
+   `IoInvalidateDeviceRelations(hubPdo, BusRelations)`: "my list of children is out of date". **It does not load anything.** *(Your version said it notices it must load a driver: ❌.)*
+3. **The PnP manager** (on a worker thread, later) sends `IRP_MN_QUERY_DEVICE_RELATIONS / BusRelations` to the hub's stack.
+4. **The hub driver creates the mouse's PDO** and returns the updated list. *(Missing from your version.)* In our project this is `TgBusEvtChildListCreateDevice`.
+5. **The PnP manager** creates a **devnode** for the new PDO and asks it for its hardware IDs (`USB\VID_045E&PID_0040…`).
+6. **Driver selection** (first time only, in user mode, DrvInst): match the IDs against the INFs in the driver store, rank them, install the best. *(Your "most compatible INF": ✅, but it's a user-mode step and only on first appearance.)*
+7. **The I/O manager** maps the driver's `.sys`, **creates its driver object**, and calls `DriverEntry`, which fills in the table. *(Your version said the PnP manager creates it: ❌, the I/O manager does, at the PnP manager's request.)* If that driver is already loaded for another mouse, this step is skipped. One driver object serves both mice.
+8. **The PnP manager calls the driver's AddDevice(mouse PDO).** The driver creates the mouse's **FDO** (now linked into *that driver's* `NextDevice` list) and **attaches it on top of the PDO** (now the PDO's `AttachedDevice` points to it). *(Missing from your version.)* In our project this is `TgSensorEvtDeviceAdd`.
+9. **Start:** resources, `IRP_MN_START_DEVICE` (down the stack: PDO first), then the driver's start callback (`TgSensorEvtPrepareHardware`).
+
+Step 8 is the answer to "who builds the linked list?": **each driver attaches its own device object to the top of the current stack, in its AddDevice, and the PnP manager decides the order** by calling the AddDevice routines bottom-up: lower filters, then the function driver, then upper filters.
+
+The attach step, which KMDF does for you inside `WdfDeviceCreate`, looks like this in raw WDM (illustrative):
+
+```c
+// ILLUSTRATIVE WDM AddDevice: create my device object and put it on top of the stack.
+NTSTATUS MyAddDevice(PDRIVER_OBJECT DriverObject, PDEVICE_OBJECT Pdo)
+{
+    PDEVICE_OBJECT fdo;
+    IoCreateDevice(DriverObject, sizeof(MY_EXT), NULL, FILE_DEVICE_UNKNOWN, 0, FALSE, &fdo);
+          // ^ the I/O manager links fdo into DriverObject->DeviceObject / NextDevice  (horizontal chain)
+    PMY_EXT ext = fdo->DeviceExtension;
+    ext->Lower = IoAttachDeviceToDeviceStack(fdo, Pdo);
+          // ^ old top's AttachedDevice = fdo; returns the old top = MY "below" pointer  (vertical chain)
+    fdo->Flags &= ~DO_DEVICE_INITIALIZING;
+    return STATUS_SUCCESS;
+}
+```
+
+Those two calls are the two chains from §2.3, in two lines: `IoCreateDevice` builds the **horizontal** one, `IoAttachDeviceToDeviceStack` builds the **vertical** one.
+
+### 3.2 (Aside) A real USB mouse has more layers
+
+🔵 Contract-level only: you don't need these names, just the shape. A real USB mouse isn't one driver on one PDO. It's a column of drivers, each one a bus driver for the next layer up: the USB hub driver creates the device's PDO; a HID-over-USB driver turns it into a HID bus and creates a HID PDO; a HID mouse driver sits on that; a generic mouse class driver sits above, so every mouse looks the same to the rest of Windows. Same pattern as our TG bus, just more levels. Each level repeats steps 2–9.
+
+---
+
+## 4. The stack vs ASP.NET Core middleware
+
+Your comparison holds at the level that matters:
+
+| ASP.NET Core middleware | Device stack |
+|---|---|
+| Ordered chain, built at startup by `app.Use…` calls | Ordered chain, built at AddDevice time by attach calls |
+| Request enters at the first middleware | IRP enters at the **top** device object |
+| Each middleware can handle it and stop (short-circuit) | Each driver can complete the IRP and stop |
+| …or call `await next(context)` | …or call `IoCallDriver(lower, Irp)` |
+| Code after `await next()` runs on the way back | A **completion routine** runs on the way back up |
+| One `HttpContext` flows through | One **IRP** flows through |
+
+Two differences worth knowing:
+
+1. **Who builds it.** You wrote the middleware order in `Program.cs`. Nobody writes a device stack in one place: each driver attaches itself, and the PnP manager decides the order (bus driver at the bottom, filters around the function driver).
+2. **Per-layer data.** An `HttpContext` is one shared object. An IRP has **a separate parameter slot for each layer**, the `IO_STACK_LOCATION` array. That array really is used like a stack (§5), which is part of why the name stuck.
+
+---
+
+## 5. How an IRP actually goes down (claims 9 and 10)
+
+### 5.1 The IRP's shape
+
+Abridged:
+
+```c
+typedef struct _IRP {
+    IO_STATUS_BLOCK IoStatus;          // final result: Status + Information (bytes)
+    CHAR            StackCount;        // how many slots = how many layers the IRP can visit
+    CHAR            CurrentLocation;   // which slot is "mine" for the driver running right now
+    /* ... buffers (SystemBuffer / MdlAddress / UserBuffer), thread, cancel info ... */
+    /* followed in memory by: IO_STACK_LOCATION slots[StackCount]                     */
+} IRP;
+
+typedef struct _IO_STACK_LOCATION {    // ONE PER LAYER: this layer's view of the request
+    UCHAR MajorFunction;               // e.g. IRP_MJ_DEVICE_CONTROL
+    UCHAR MinorFunction;               // e.g. IRP_MN_START_DEVICE for PnP IRPs
+    union { /* Parameters: IOCTL code + buffer lengths, read offset + length, ... */ } Parameters;
+    PDEVICE_OBJECT         DeviceObject;      // which device object this slot is for
+    PIO_COMPLETION_ROUTINE CompletionRoutine; // "call me on the way back up" (set by the layer ABOVE)
+    PVOID                  Context;
+} IO_STACK_LOCATION;
+```
+
+When the I/O manager builds an IRP for the sensor's stack, it allocates **one slot per device object in that stack** (the top device object's `StackSize` says how many). It fills in the **top layer's slot** and calls the top device object.
+
+### 5.2 What `IoCallDriver` changes at each hop
+
+Here's the simplified `IoCallDriver` again, this time annotated against your claim:
+
+```c
+NTSTATUS IoCallDriver(PDEVICE_OBJECT DeviceObject, PIRP Irp)
+{
+    Irp->CurrentLocation--;                                  // move to the NEXT slot (the lower layer's)
+    PIO_STACK_LOCATION sp = IoGetCurrentIrpStackLocation(Irp);
+    sp->DeviceObject = DeviceObject;                         // this slot belongs to THIS device object
+    PDRIVER_OBJECT driver = DeviceObject->DriverObject;      // <-- whose driver? the one that CREATED
+                                                             //     the device object passed in
+    return driver->MajorFunction[sp->MajorFunction](DeviceObject, Irp);
+}
+```
+
+Who passes in `DeviceObject`? **The caller.** A driver passing an IRP down calls `IoCallDriver(ext->Lower, Irp)`, its **below** pointer. That's a different device object, created by a different driver:
+
+```c
+// ILLUSTRATIVE WDM pass-through: a layer that doesn't handle this IRP forwards it.
+NTSTATUS MyDispatchPassThrough(PDEVICE_OBJECT DeviceObject, PIRP Irp)
+{
+    PMY_EXT ext = DeviceObject->DeviceExtension;    // MY state for THIS device
+    IoCopyCurrentIrpStackLocationToNext(Irp);       // fill the lower layer's slot with the same parameters
+    IoSetCompletionRoutine(Irp, MyOnTheWayBack, ext, TRUE, TRUE, TRUE);  // "code after await next()"
+    return IoCallDriver(ext->Lower, Irp);           // DIFFERENT device object -> DIFFERENT driver's table
+}
+```
+
+So per hop:
+
+| | Changes at each hop? |
+|---|---|
+| The **IRP** (same memory, same buffers, same final status) | **No.** This is what you were picturing as "the same object". |
+| The **device object** passed to `IoCallDriver` | **Yes.** It's the next one down. |
+| The **driver** whose dispatch table runs | **Yes**, because the new device object's `DriverObject` is a different driver. |
+| The **stack location** (slot) | **Yes**, one slot per layer. |
+| The **major function** in the slot | **Usually no.** A read stays a read, an IOCTL stays an IOCTL. The *driver* changes, not the kind of request. |
+
+So it *is* a nested chain of calls (the CPU's call stack grows with each hop), but it isn't recursion into the same driver. It's **one hop per layer, into a different driver each time**, with that layer's own slot. Your picture had the IRP and the driver held constant; the correct picture holds the **IRP** constant and moves through **device objects → drivers**.
+
+### 5.3 In this project
+
+In `tgsensor.c`, the sensor driver doesn't forward the app's IRP. It **handles** `IOCTL_TGSENSOR_READ` itself, and to get a register value it sends a **new, separate** request down (`WdfIoTargetSendInternalIoctlSynchronously`, which KMDF builds as a new IRP addressed to the PDO below). Both patterns are normal:
+
+- **Forward the same IRP** (filters, pass-through): the table in §5.2.
+- **Complete it yourself, issuing your own requests down to get the work done** (function drivers, like ours):
+
+```
+ tgfind.exe ── IRP A: IRP_MJ_DEVICE_CONTROL (READ) ──► sensor FDO  (tgsensor.sys)
+                                                          │  handles A itself:
+                                                          │  IRP B: IRP_MJ_INTERNAL_DEVICE_CONTROL (READ_REGISTER)
+                                                          ▼
+                                                       sensor PDO  (tgbus.sys) completes B with the value
+                                                          │
+                                  tgsensor.sys completes A with the temperature ◄──┘
+```
+
+---
+
+## 6. Self-check
+
+**1. Right after `DriverEntry` returns for `tgsensor.sys`, what's in `DriverObject->DeviceObject`? When does it first change?**
+<details><summary>Answer</summary>NULL. It changes when the driver creates its first device object: in AddDevice, when the PnP manager hands it the first sensor's PDO (WdfDeviceCreate → IoCreateDevice, and the I/O manager links it in).</details>
+
+**2. Two sensors are plugged in. Which device objects are on tgbus.sys's `NextDevice` list, and which drivers own the device objects in sensor #2's stack?**
+<details><summary>Answer</summary>tgbus.sys's list: the bus FDO, sensor #1's PDO, sensor #2's PDO. Sensor #2's stack: the PDO (tgbus.sys) and the FDO (tgsensor.sys), two different drivers.</details>
+
+**3. When the mouse is plugged in, what exactly does the hub driver do, and what does it NOT do?**
+<details><summary>Answer</summary>It notices the port change, reads the device's descriptor, calls IoInvalidateDeviceRelations(BusRelations), and later creates the mouse's PDO when the PnP manager asks for children. It does not read INFs, choose a driver, load a driver, or create the FDO.</details>
+
+**4. Which two calls in a WDM AddDevice build the two chains, and which chain does each build?**
+<details><summary>Answer</summary>IoCreateDevice links the new device object into its driver's DeviceObject/NextDevice list (horizontal, per driver). IoAttachDeviceToDeviceStack sets the old top's AttachedDevice to it and returns the old top as the new driver's "below" pointer (vertical, per device stack).</details>
+
+**5. An IRP goes from an upper filter to the function driver to the bus driver. Which of these change at each hop: the IRP, the device object, the driver, the stack location, the major function?**
+<details><summary>Answer</summary>The IRP stays the same. The device object, the driver and the stack location change at each hop. The major function usually stays the same (a read stays a read).</details>
+
+**6. Map `await next(context)` and "code after it" onto the device-stack world.**
+<details><summary>Answer</summary>await next(context) ≈ IoCallDriver(lowerDeviceObject, Irp) (in KMDF, sending the request to the I/O target). Code after it ≈ a completion routine, set by the upper layer with IoSetCompletionRoutine, which runs as the IRP travels back up after a lower driver completes it.</details>
+
+**7. Say it back (recall prompt for a walk):** *"Draw the grid: columns are drivers, rows are device stacks, for two plugged-in TG sensors. Name which pointer links each column and which links each row, and which call in AddDevice creates each link."*
