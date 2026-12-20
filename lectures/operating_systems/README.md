@@ -53,3 +53,4 @@ Each OS folder numbers its own modules (`windows/001`, `linux/001`…). When bot
 | # | Windows | Linux | Concept |
 |---|---|---|---|
 | 001 | [device_enumeration](windows/001-device_enumeration/) | — | How a device gets found, configured (BARs), matched to a driver (IDs → INF), started, and opened by an app |
+| 002 | [device_failure_triage](windows/002-device_failure_triage/) (plan) | — | When a device or driver fails: the five failure shapes, crash/hang/watchdog/corruption triage with WinDbg, Verifier, and an automated test harness that collects evidence and classifies results |
