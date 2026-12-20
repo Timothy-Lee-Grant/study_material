@@ -478,7 +478,7 @@ How to read the map against the lecture's 16-step trace (§4.10): steps 1–3 ar
 **5. Why does START go to the bottom of the stack first, and REMOVE to the top first?**
 <details><summary>Answer</summary>The bus driver has to make the device reachable before the function driver can use it (start: bottom first). The function driver has to stop using the device before the bus driver forgets it (remove: top first).</details>
  
-**6. tgbus.sys appears in two stacks. In which role in each?**
+**6. tgbus.sys appears in two stacks. In which role in each?** 
 <details><summary>Answer</summary>In the Root\TgBus stack it's the function driver (FDO). In each sensor's stack it's the bus driver (PDO).</details>
 
 **7. Two companies both use the string "SensorInterface" to name their interface; two others each run Create GUID. Which pair might collide, and why?**
