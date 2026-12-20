@@ -1,6 +1,6 @@
 # OS-Win 002 — Lab Plan: Device Failure Triage
 
-> **Status:** plan. Nothing is built yet. Written 2026-12-20.
+> **Status:** plan, written 2026-12-20. **The lab is now built (not run yet):** see [`002-device_failure_triage.md`](002-device_failure_triage.md) and [`README.md`](README.md). Where the lecture's expected symptoms differ from §4 here (F07: `0xB8`; F11 with Verifier: `0xC4`/`0x15` at the free), the lecture is current.
 > **Builds on:** [`001-device_enumeration`](../001-device_enumeration/). Its TG bus driver, TG sensor driver and tools are the starting code.
 > **Environment:** the same Windows 11 VM used for 001 (ARM64 here; x64 behaves the same for everything in this lab), plus the host machine acting as a test controller.
 > **Budget:** about 21 hours for the core path (9 sessions), about 15 hours for the minimum path, and about 7–8 hours more for the optional sessions.

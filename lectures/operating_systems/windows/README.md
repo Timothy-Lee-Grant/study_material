@@ -7,7 +7,7 @@ Conventions: see [`../README.md`](../README.md). Each module is one folder holdi
 | # | Module | Concept | Code | Status |
 |---|---|---|---|---|
 | OS-Win 001 | [001-device_enumeration](001-device_enumeration/) | PCI enumeration from the device's and the enumerator's side (BAR sizing, bridges); Windows PnP: bus driver → PDO → hardware IDs → INF ranking → function driver → start → device interface → app | C simulation (runs) · KMDF bus + function driver · INFs · 2 user-mode tools | 📄 generated 2026-12-12 |
-| OS-Win 002 | [002-device_failure_triage](002-device_failure_triage/) | Failure triage on 001's drivers: injected faults (not working, crash, watchdog, hang, corruption), dump and live-dump triage, Driver/KMDF Verifier, a controller-side PowerShell harness that collects evidence and classifies results | Planned: extended KMDF drivers · fault tool · PowerShell harness · triage notes | 🗺️ plan 2026-12-20 ([plan](002-device_failure_triage/002-device_failure_triage_plan.md)) |
+| OS-Win 002 | [002-device_failure_triage](002-device_failure_triage/) | Failure triage on 001's drivers: injected faults (not working, crash, watchdog, hang, corruption), dump and live-dump triage, Driver/KMDF Verifier, a controller-side PowerShell harness that collects evidence and classifies results | Lecture · extended KMDF drivers (F02–F12 fault knobs, timer DPC, idle power) · `tgfault` · PowerShell controller harness + offline tests · S0 environment check · triage-note template | 🛠️ built 2026-12-20, not run: drivers syntax-checked only ([lecture](002-device_failure_triage/002-device_failure_triage.md) · [plan](002-device_failure_triage/002-device_failure_triage_plan.md)) |
 
 ## Ideas for next modules
 

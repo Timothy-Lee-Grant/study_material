@@ -1,0 +1,14 @@
+# Machine-specific: holds a user name and an IP address.
+harness/config.psd1
+# Test-pass output: evidence folders and dumps can be hundreds of MB.
+harness/results/*
+!harness/results/.gitkeep
+# Build output.
+*.obj
+*.exe
+*.pdb
+*.sys
+*.cat
+x64/
+ARM64/
+.vs/

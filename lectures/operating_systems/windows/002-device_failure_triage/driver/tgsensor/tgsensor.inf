@@ -1,0 +1,70 @@
+;
+; LAB 002 COPY: unchanged from 001 (the driver it installs is the lab build of tgsensor.sys).
+;
+; tgsensor.inf - installs tgsensor.sys as the function driver for TG sensors on the TG bus.
+;
+; tgbus.sys reports each child with these IDs (most specific first):
+;     hardware IDs:    TGBUS\VID_7467&PID_0001&REV_01
+;                      TGBUS\VID_7467&PID_0001
+;     compatible IDs:  TGBUS\CLASS_SENSOR
+; This INF names the second hardware ID, so it matches every revision of model 0001.
+; Model 0002 (TGBUS\VID_7467&PID_0002...) matches nothing here: Windows installs no driver.
+;
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = System
+ClassGuid   = {4d36e97d-e325-11ce-bfc1-08002be10318}
+Provider    = %ProviderName%
+CatalogFile = tgsensor.cat
+DriverVer   = 12/12/2026,1.0.0.0
+PnpLockdown = 1
+
+[DestinationDirs]
+DefaultDestDir = 13
+
+[SourceDisksNames]
+1 = %DiskName%
+
+[SourceDisksFiles]
+tgsensor.sys = 1
+
+[Manufacturer]
+%ProviderName% = TgModels, NTamd64.10.0...16299, NTarm64.10.0...16299
+
+[TgModels.NTamd64.10.0...16299]
+%TgSensor.DeviceDesc% = TgSensor_Install, TGBUS\VID_7467&PID_0001
+; EXPERIMENT (lecture section 4.7 and step 6 of section 5): uncomment to also match ANY TG sensor by its compatible ID.
+;%TgSensorGeneric.DeviceDesc% = TgSensor_Install, TGBUS\CLASS_SENSOR
+
+[TgModels.NTarm64.10.0...16299]
+%TgSensor.DeviceDesc% = TgSensor_Install, TGBUS\VID_7467&PID_0001
+;%TgSensorGeneric.DeviceDesc% = TgSensor_Install, TGBUS\CLASS_SENSOR
+
+[TgSensor_Install.NT]
+CopyFiles = TgSensor_CopyFiles
+
+[TgSensor_CopyFiles]
+tgsensor.sys
+
+[TgSensor_Install.NT.Services]
+AddService = TgSensor, 0x00000002, TgSensor_Service
+
+[TgSensor_Service]
+DisplayName   = %TgSensor.SvcDesc%
+ServiceType   = 1
+StartType     = 3
+ErrorControl  = 1
+ServiceBinary = %13%\tgsensor.sys
+
+[TgSensor_Install.NT.Wdf]
+KmdfService = TgSensor, TgSensor_WdfSection
+
+[TgSensor_WdfSection]
+KmdfLibraryVersion = $KMDFVERSION$
+
+[Strings]
+ProviderName               = "TG Course"
+DiskName                   = "TG Sensor Installation Disk"
+TgSensor.DeviceDesc        = "TG Temperature Sensor"
+TgSensorGeneric.DeviceDesc = "TG Sensor (generic driver)"
+TgSensor.SvcDesc           = "TG Temperature Sensor Driver"

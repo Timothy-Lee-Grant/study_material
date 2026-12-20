@@ -57,7 +57,7 @@ Statuses come from `private/reading_status.md`. 📄 = generated, not read · �
 | Hardware map | `clarifications` G1–G2 queue | open | Ask for the G1–G2 clarification lecture |
 | Interrupts and deferred work | `firmware/003`, `windows_internals/005`, `014` | 🗣️ ~22–25%, recall overdue since 10-23 | Recall `firmware/003`, then read `014` |
 | Drivers and device stacks | `windows_internals/006`, `009`, lab phases 0–4 ✅ | 📖 started | Finish `009` |
-| Debugging | `windows_internals/001–004`, `013`; `operating_systems/windows/002` (plan) | 📄, lab phase 5 never finished (symbols) | **`operating_systems/windows/002` device failure triage lab** (replaces phase 5: same skills on the PnP/KMDF drivers from 001, plus hangs, Verifier and an automated harness) |
+| Debugging | `windows_internals/001–004`, `013`; `operating_systems/windows/002` (lab built, not run) | 📄, lab phase 5 never finished (symbols) | **`operating_systems/windows/002` device failure triage lab** (replaces phase 5: same skills on the PnP/KMDF drivers from 001, plus hangs, Verifier and an automated harness) |
 | Performance and power | `windows_internals/007`, `015`, `016` | 📄 | Later; read `015` after the lab |
 | Coding (Ring 0) | `leetcode/` gradient + tracker + practice queue | Active | Keep the one-problem loop (`problem_deep_dives/`) |
 | Design (Ring 0) | `system_design/001`, `002` (gradient: `000-gradient_roadmap.md`) + `practice/` | 📄 | One timed, spoken attempt per week, graded with `practice/rubric.md` |
@@ -150,3 +150,4 @@ Assume weekdays are short and weekends hold the long blocks. Adjust the hours; k
 |---|---|
 | 2026-11-06 | Created: rings, scoreboard from reading status, scoring formula, weekly shape, two modes, open-source role |
 | 2026-12-20 | Debugging row: next action is the `operating_systems/windows/002` triage lab (supersedes driver-lab phase 5) |
+| 2026-12-20 | OS-Win 002 lab built (lecture, drivers, tools, harness); next concrete step is its S0 environment check |
