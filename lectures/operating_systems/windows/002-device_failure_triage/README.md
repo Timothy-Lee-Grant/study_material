@@ -1,6 +1,7 @@
 # OS-Win 002 — Device Failure Triage (the lab)
 
 Read [`002-device_failure_triage.md`](002-device_failure_triage.md) first: it's the lecture, and it walks through every session.
+No VM available? [`002-device_failure_triage_walkthrough.md`](002-device_failure_triage_walkthrough.md) plays out every session with simulated outputs and line-by-line readings, so the lab can be followed by reading alone.
 [`002-device_failure_triage_plan.md`](002-device_failure_triage_plan.md) is the plan the lab was built from (why these topics, budget, risks).
 
 The question: **a device, a driver or a test failed. Which layer failed, whose code is it, and what evidence proves it? And how does a machine collect that evidence and sort the failures for you?**

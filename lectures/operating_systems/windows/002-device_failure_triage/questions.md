@@ -12,7 +12,7 @@ Answers:
 
 ## Direct answers
 
-1. **Start on the Mac, not the VM.** You can explore the lab's logic today with no Windows at all: run the harness's offline tests and do the prediction exercise in §1.2. Then the real start is two sessions on the VM: **S0**, which proves a crash will leave useful evidence (kernel symbols are the big one), and **S1**, the first compile. You can't play with any fault until both are done, so they come first.
+1. **Start on the Mac, not the VM.** You can explore the lab's logic today with no Windows at all: run the harness's offline tests and do the prediction exercise in §1.2. Then the real start is two sessions on the VM: **S0**, which proves a crash will leave useful evidence (kernel symbols are the big one), and **S1**, the first compile. You can't play with any fault until both are done, so they come first. 
 2. **The lab teaches one skill: given a failure, say which layer failed, whose code it is, and what evidence proves it.** Everything else serves that skill. Focus on four things: the five failure shapes, the execution-context rules, *who is waiting on whom* in a hang, and *victim vs culprit*. The PowerShell and driver code are tools to understand at the contract level, not to master line by line (§2.3).
 
 ## Contents
