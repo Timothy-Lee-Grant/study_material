@@ -67,6 +67,8 @@ How to read the results:
 
 Paste the `lscpu` line into a chat if you're unsure. The model name settles it.
 
+> **Result for this desktop (checked 2026-12-23):** AMD Phenom II X4 B55 on an ASUS M4A88T-M board (BIOS 2202, 2010). `npt` and `popcnt` are present. **`sse4_2` is missing**, so **Windows 10 22H2** is the version to use (every Phenom II lacks SSE4.2). `svm` was missing and `kvm-ok` failed because the BIOS has virtualization switched off: `dmesg` shows "SVM disabled (by BIOS) in MSR_VM_CR", and `sudo rdmsr 0xC0010114` printed `18` (binary `1 1000`: bit 4 = SVM disabled, bit 3 = setting locked until the next reset). **Fix:** reboot, press Del at the ASUS screen, set Advanced → CPU Configuration → *Secure Virtual Machine Mode* (or a similarly named SVM option) to Enabled, save with F10. Check afterwards: `grep -c -w svm /proc/cpuinfo` > 0, `sudo kvm-ok` says KVM can be used, and `sudo rdmsr 0xC0010114` no longer has bit 4 set (`8` or `0`).
+
 ---
 
 ## 2. The layout and the memory budget
