@@ -1,8 +1,8 @@
 # Lab 002 progress tracker (living document)
 
 > **Last updated:** 2026-12-23
-> **Where we are:** S0 (environment check) has not been run yet, as far as the files show. The Mac-side step 0 is done.
-> **Next action:** the S0 steps below.
+> **Where we are:** S0 passed on 2026-12-23 (its only FAIL is OpenSSH, which isn't needed until S5). S1 is in progress: tools and both driver packages are built and signed; nothing is installed yet.
+> **Next action:** S1 part 2, the install steps below.
 > **How to use this:** update the status board and "Next action" after each step, and append to the log. Don't rewrite old log entries.
 > **Related:** [lecture](002-device_failure_triage.md) · [commands](README.md) · [getting-started answers](questions.md) · [VM history](../011-session_handoff.md)
 
@@ -11,8 +11,8 @@
 | Session | What | Status |
 |---|---|---|
 | Step 0 | Harness offline tests on the Mac | ✅ 2026-12-23: 36 of 36 pass (PowerShell 7.7.1) |
-| **S0** | **Environment check in the VM** | ⏳ **next** |
-| S1 | Build, sign and install `tgbus` + `tgsensor`, build the tools, snapshot `lab002-baseline` | ⬜ |
+| S0 | Environment check in the VM | ✅ 2026-12-23: all PASS except OpenSSH (needed from S5) |
+| **S1** | **Build, sign and install `tgbus` + `tgsensor`, build the tools, snapshot `lab002-baseline`** | ⏳ in progress: everything built, install next |
 | S2 | First crashes: F04, F05 (F05 needs snapshot `lab002-verifier`) | ⬜ |
 | S3 | Execution contexts: F06, F07, F08 | ⬜ |
 | S4 | Hangs: F09, F10 | ⬜ |
@@ -24,28 +24,17 @@
 
 Triage notes written: none.
 
-## Next action: S0
+## Next action: S1, part 2 (install)
 
-Shared folders aren't available: this VM's Fusion settings have no Sharing pane (user screenshot, 2026-12-23). The lab is zipped at `/Volumes/T7/windows_experiment/shared/lab002.zip` (top-level folder `002`); drag it from Finder onto the VM's desktop. Drag-and-drop hasn't been confirmed on this VM. Fallback: in the Mac's Terminal, `cd /Volumes/T7/windows_experiment/shared && python3 -m http.server 8002 --bind 192.168.176.1`, then download `http://192.168.176.1:8002/lab002.zip` in the VM (Ctrl+C stops the server).
+Part 1 (build) is done. Build output: `$out = C:\lab\002\build\tgbus\ARM64\Debug`, packages in `$out\tgbus\` and `$out\tgsensor\`.
 
-1. ✅ PowerShell is 64-bit (`[Environment]::Is64BitProcess` → `True`). Recheck in any new window: in a 32-bit one the script gives wrong results.
-2. **Unpack**, in PowerShell 7 as administrator, once the zip is on the VM's desktop:
-   ```powershell
-   mkdir C:\lab -Force
-   Expand-Archive "$env:USERPROFILE\Desktop\lab002.zip" -DestinationPath C:\lab
-   dir C:\lab\002
-   ```
-3. **Run the check** (the symbol download may take a few minutes):
-   ```powershell
-   cd C:\lab\002\env
-   Set-ExecutionPolicy -Scope Process Bypass
-   .\Test-LabEnvironment.ps1
-   ```
-4. **Paste the output table to Claude.**
-
-**S0 is done when** there are no FAIL lines. WARN lines for `tools\*.exe` and `symbols` are normal until S1.
-The OpenSSH line will probably FAIL. It isn't needed until S5, so it doesn't block S1.
-Don't run Windows Update: a newer build could lack public symbols.
+1. Shut down Windows, take snapshot `lab002-before-install`, start the VM. PowerShell 7 as administrator from here on.
+2. Trust the build's test certificate (WDKTestCert): export the signer of the two `.cat` files, then `certutil -addstore Root` and `certutil -f -addstore TrustedPublisher`.
+3. Copy `tgbus.pdb` and `tgsensor.pdb` to `C:\lab\002\symbols`.
+4. Install the bus: `devcon install $out\tgbus\tgbus.inf Root\TgBus` (ARM64 devcon from `Windows Kits\10\Tools`). **Run it once only:** each run creates another bus device.
+5. Install the sensor: `pnputil /add-driver $out\tgsensor\tgsensor.inf /install`.
+6. Check in `C:\lab\002\tools`: `tgfault list` shows serial 1 started; `tgplug in 2`; `tgfault read 2 3` gives three readings near 22 C.
+7. Shut down, take snapshot `lab002-baseline`.
 
 ## State of things
 
@@ -57,23 +46,27 @@ Checked from the Mac on 2026-12-23 unless marked otherwise.
 | VM file | `../applications/Windows 11 64-bit Arm.vmwarevm/Windows 11 64-bit Arm.vmx` (bundle 185 GB; T7 has 702 GB free) |
 | VM address | `192.168.176.128` (DHCP, can change), host `DESKTOP-RRMEERP` |
 | SSH to the VM | Port 22 doesn't answer |
-| Shared folders | Not available: no Sharing pane in this VM's settings. Files go in by dragging `shared/lab002.zip` into the VM; HTTP from the Mac is the fallback |
+| Shared folders | Not available: no Sharing pane in this VM's settings. HTTP from the Mac works: serve `/Volumes/T7/windows_experiment/shared` with `python3 -m http.server 8002 --bind 192.168.176.1`, download in the VM, then Ctrl+C on the Mac |
 | Snapshots | 7. Current: `after-crash-before-device-triage-lab` (2026-12-13). Neither `lab002-*` snapshot exists |
-| Test signing | On, last seen 2026-11-25. S0 rechecks |
-| Kernel debugging | Off, last seen 2026-11-25. S0 rechecks |
-| Dump type | Kernel, set 2026-10-24; produced a good dump 2026-11-25. S0 rechecks |
-| Kernel symbols | Resolved in WinDbg 2026-11-25. S0 rechecks for the current build |
+| Test signing | On (S0, 2026-12-23) |
+| Kernel debugging | Off (S0, 2026-12-23) |
+| Dump type | Kernel, automatic restart on (S0, 2026-12-23) |
+| Kernel symbols | Resolve for build 26300.9974 (S0, 2026-12-23) |
 | Toolchain in the VM | VS 2026, SDK 10.0.28000.2957, WDK 10.0.28000 |
-| Lab 002 drivers and tools | No build output in this folder; what exists inside the VM is unknown |
+| Lab 002 drivers and tools | Source at `C:\lab\002` in the VM. Tools built (ARM64) in `C:\lab\002\tools`; `tgbus.sys` and `tgsensor.sys` in `C:\lab\002\build\tgbus\ARM64\Debug\`; signed packages in the `tgbus\` and `tgsensor\` folders beside them. Not installed |
 | Mac memory | 8 GB total, 39% free with the VM running. Close other apps before building |
 
 ## Known issues and gaps
 
 1. **`vmrun` needs the VM encryption password (affects S5).** `listSnapshots` failed with "A password is required for this operation". `vmrun` accepts `-vp <password>`, but `harness/TgLab.psm1` never passes it, so snapshot reverts will fail until the harness is changed. Keep the password out of this file.
 2. **SSH isn't reachable yet (affects S5).** It needs the OpenSSH server, a key, and `pwsh` working in an SSH session.
-3. **The README doesn't cover driver package signing (affects S1).** These drivers install through INF + catalog, unlike TgCounter, which used `sc.exe`. The signing certificate must be trusted in the VM (Root and TrustedPublisher). Re-signing a `.sys` after its catalog is made invalidates the catalog.
+3. **The README doesn't cover driver package signing (affects S1).** These drivers install through INF + catalog, unlike TgCounter, which used `sc.exe`. The signing certificate must be trusted in the VM (Root and TrustedPublisher). Correction (2026-12-23): re-signing a `.sys` does **not** invalidate its catalog, because the hash leaves out the signature (Microsoft docs). It's just unnecessary, since VS signs both. Changing the code or the INF does invalidate it.
 4. **KMDF version (possible, S1).** WDK 28000 may target a newer KMDF than the VM has. If a driver builds but won't load, lower the KMDF version in the project settings.
 5. **The drivers have never been compiled with the WDK.** Expect some compile errors in S1.
+
+6. **C4701/C4703 "potentially uninitialized" (S1, fixed in the source).** The WDK projects use `/WX`. `tgbus.c`: `PULONG in = NULL, out = NULL;`. `tgsensor.c` has the same pattern in `TgSensorEvtIoDeviceControl`: `reading = NULL`, `raw = 0` (fixed before its first build). The Mac copies have both fixes; the VM copies must be edited to match.
+
+7. **INFs skipped by the build (S1, fixed).** Fix: with the solution closed, a script changed the INF's element in both `.vcxproj` files to `<Inf Include=...>` (`.vcxproj.bak` copies kept). The Item Type menu was awkward and set `Text` instead. Original notes: Both builds say `Inf2Cat task was skipped as there were no inf files to process`, so there is no stamped INF and no catalog, and the drivers can't be installed yet. Likely cause (not confirmed): Visual Studio added the existing `.inf` files with a non-INF item type. To try: `.inf` → Properties → General → Item Type → the INF type, Excluded From Build = No, then Rebuild.
 
 ## Decisions
 
@@ -91,3 +84,10 @@ Checked from the Mac on 2026-12-23 unless marked otherwise.
 - The user confirmed 64-bit PowerShell, and that the Fusion settings have no Sharing pane, so the shared-folder step was replaced with an HTTP download.
 - The user thinks the earlier truncated pastes were their own copying mistake, not a VM problem.
 - Later session: the earlier HTTP server couldn't be confirmed as running, so Claude made `shared/lab002.zip` and changed S0 step 2 to drag-and-drop. S0 still hasn't been run.
+- **S0 passed** (~13:30). The zip got into the VM by HTTP download; the user ran `Test-LabEnvironment.ps1`. Windows 26300.9974 (26H2, ARM64), `kd.exe` present, kernel symbols resolved, kernel dump, 4096 MB page file, 61.4 GB free, test signing on, debugging off, Verifier off, live dump path OK, PowerShell 7 present. FAIL: OpenSSH server only. WARN: tools and `symbols` missing (expected before S1). Sleep states: Hibernate, Fast Startup. No TG devices. Full table in the VM: `C:\lab\002\env\env_check.md`.
+- Windows Update paused until 2027-01-27 (user screenshot).
+- **S1 tools built** (13:36) with MSVC 19.51.36260 for ARM64: `tgfault.exe`, `tgplug.exe`, `tgfind.exe`. Only C4996 deprecation warnings, all in `tgfault.c`; harmless. `cl` and `cd /d` don't work in the plain PowerShell window: use the ARM64 Native Tools Command Prompt.
+- **First `tgbus` build failed** (13:46, Debug ARM64, target platform Universal): C4701/C4703 on `out` at `tgbus.c` line 321, treated as errors. See issue 6. The headers and include path are fine. The VS solution is named `tgbus`, not `lab002`.
+- **Both drivers compile and link** (Debug ARM64): `tgbus` at 13:49 after the issue 6 fix, `tgsensor` at 13:55 on its first build. VS signed both `.sys` files. Inf2Cat was skipped for both: see issue 7.
+- **Both driver packages built** (14:04): INFs stamped, signability test with no errors or warnings, `tgbus.cat` and `tgsensor.cat` generated and signed. S1 part 1 done.
+- Wrote lesson 1 on S0 and the S1 build, at the user's request: `lab_walkthrough_lessions/001-from_source_code_to_driver_package.md` (in the `Studying_Lectures` copy only).

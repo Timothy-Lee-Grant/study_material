@@ -467,8 +467,8 @@ VOID TgSensorEvtIoDeviceControl(WDFQUEUE Queue, WDFREQUEST Request,
     }
 
     if (IoControlCode == IOCTL_TGSENSOR_READ) {
-        PTG_SENSOR_READING reading;
-        ULONG raw;
+        PTG_SENSOR_READING reading = NULL;
+        ULONG raw = 0;
 
         if (TgFaultFires(ctx, TG_FAULT_LOST_REQUEST)) {
             // F09. Park the request where nothing will ever complete it. The app's

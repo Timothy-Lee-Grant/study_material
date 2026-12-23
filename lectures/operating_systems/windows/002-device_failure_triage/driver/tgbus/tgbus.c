@@ -304,7 +304,7 @@ VOID TgPdoEvtIoInternalDeviceControl(WDFQUEUE Queue, WDFREQUEST Request,
     UNREFERENCED_PARAMETER(InputBufferLength);
 
     if (IoControlCode == IOCTL_TGBUS_INTERNAL_READ_REGISTER) {
-        PULONG in, out;
+        PULONG in = NULL, out = NULL;
         status = WdfRequestRetrieveInputBuffer(Request, sizeof(ULONG), (PVOID *)&in, NULL);
         if (NT_SUCCESS(status))
             status = WdfRequestRetrieveOutputBuffer(Request, sizeof(ULONG), (PVOID *)&out, NULL);
