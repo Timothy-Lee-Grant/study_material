@@ -25,9 +25,16 @@ $script:Config = $null
 function Import-TgLabConfig {
     param([Parameter(Mandatory)][string]$Path)
     $script:Config = Import-PowerShellDataFile -Path $Path
-    $defaults = @{ SshOptions = @(); BootTimeoutSec = 300; KeepFullDumps = $false }
+    $defaults = @{ SshOptions = @(); BootTimeoutSec = 300; KeepFullDumps = $false; Hypervisor = 'VMware'
+                   VirshPath = 'virsh'; LibvirtUri = 'qemu:///system' }
     foreach ($k in $defaults.Keys) { if (-not $script:Config.ContainsKey($k)) { $script:Config[$k] = $defaults[$k] } }
-    foreach ($key in 'VmxPath', 'VmrunPath', 'SshTarget', 'DutLabRoot', 'Snapshots', 'SensorSerial') {
+    # Which keys are required depends on the hypervisor that plays the lab's "remote power + re-flash".
+    $required = switch ($script:Config.Hypervisor) {
+        'VMware'  { @('VmxPath', 'VmrunPath') }
+        'Libvirt' { @('VmName') }
+        default   { throw "config '$Path': Hypervisor must be 'VMware' or 'Libvirt', not '$($script:Config.Hypervisor)'" }
+    }
+    foreach ($key in @($required) + @('SshTarget', 'DutLabRoot', 'Snapshots', 'SensorSerial')) {
         if (-not $script:Config.ContainsKey($key)) { throw "config '$Path' is missing '$key'" }
     }
     $script:Config
@@ -128,21 +135,36 @@ function Invoke-TgVmrun {
     Invoke-TgProcess -FilePath $cfg.VmrunPath -ArgumentList $Arguments -TimeoutSec $TimeoutSec
 }
 
+# libvirt (KVM/QEMU on Linux). Snapshots are libvirt's internal snapshots, taken with the VM shut
+# off. Those need BIOS (SeaBIOS) firmware: libvirt refuses internal snapshots of UEFI VMs.
+function Invoke-TgVirsh {
+    param([Parameter(Mandatory)][string[]]$Arguments, [int]$TimeoutSec = 300)
+    $cfg = Get-TgLabConfig
+    Invoke-TgProcess -FilePath $cfg.VirshPath -ArgumentList (@('-c', $cfg.LibvirtUri) + $Arguments) -TimeoutSec $TimeoutSec
+}
+
 function Restore-TgBaseline {
     param([Parameter(Mandatory)][string]$Snapshot, [int]$BootTimeoutSec = 300)
     $cfg = Get-TgLabConfig
     Write-Host "  revert -> snapshot '$Snapshot'"
-    $r = Invoke-TgVmrun -Arguments @('-T', 'fusion', 'revertToSnapshot', $cfg.VmxPath, $Snapshot)
-    if ($r.ExitCode -ne 0) { throw "vmrun revertToSnapshot failed: $($r.Output)" }
-    # A revert leaves the VM suspended (or powered off, if the snapshot was taken powered off).
-    $r = Invoke-TgVmrun -Arguments @('-T', 'fusion', 'start', $cfg.VmxPath, 'nogui')
-    if ($r.ExitCode -ne 0) { throw "vmrun start failed: $($r.Output)" }
+    if ($cfg.Hypervisor -eq 'Libvirt') {
+        # --force: revert even from a running (possibly crashed or hung) VM. --running: boot it afterwards.
+        $r = Invoke-TgVirsh -Arguments @('snapshot-revert', $cfg.VmName, $Snapshot, '--force', '--running')
+        if ($r.ExitCode -ne 0) { throw "virsh snapshot-revert failed: $($r.Output)" }
+    } else {
+        $r = Invoke-TgVmrun -Arguments @('-T', 'fusion', 'revertToSnapshot', $cfg.VmxPath, $Snapshot)
+        if ($r.ExitCode -ne 0) { throw "vmrun revertToSnapshot failed: $($r.Output)" }
+        # A revert leaves the VM suspended (or powered off, if the snapshot was taken powered off).
+        $r = Invoke-TgVmrun -Arguments @('-T', 'fusion', 'start', $cfg.VmxPath, 'nogui')
+        if ($r.ExitCode -ne 0) { throw "vmrun start failed: $($r.Output)" }
+    }
     if (-not (Wait-TgDutAlive -TimeoutSec $BootTimeoutSec)) { throw 'DUT did not answer after the revert' }
 }
 
 function Reset-TgDut {
     $cfg = Get-TgLabConfig
-    Invoke-TgVmrun -Arguments @('-T', 'fusion', 'reset', $cfg.VmxPath, 'hard') | Out-Null
+    if ($cfg.Hypervisor -eq 'Libvirt') { Invoke-TgVirsh -Arguments @('reset', $cfg.VmName) | Out-Null }
+    else { Invoke-TgVmrun -Arguments @('-T', 'fusion', 'reset', $cfg.VmxPath, 'hard') | Out-Null }
 }
 
 # =============================================================================================
@@ -370,6 +392,6 @@ function Invoke-TgScenario {
 }
 
 Export-ModuleMember -Function Import-TgLabConfig, Get-TgLabConfig, Invoke-TgProcess, Invoke-TgDut, Test-TgDutAlive,
-    Get-TgDutBootTime, Get-TgDutTime, Wait-TgDutAlive, Copy-TgFromDut, Invoke-TgVmrun, Restore-TgBaseline, Reset-TgDut,
+    Get-TgDutBootTime, Get-TgDutTime, Wait-TgDutAlive, Copy-TgFromDut, Invoke-TgVmrun, Invoke-TgVirsh, Restore-TgBaseline, Reset-TgDut,
     ConvertFrom-TgAnalyze, Get-TgOutcome, Get-TgRepeatVerdict, Test-TgReadings, ConvertTo-TgJUnitXml,
     ConvertTo-TgSummaryMarkdown, Join-TgDutPath, Expand-TgCommand, Invoke-TgScenario

@@ -114,6 +114,20 @@ Check 'every set member exists'         { -not ($catalog.Sets.Values | ForEach-O
 Check 'expected shapes are valid'       { -not ($catalog.Scenarios | Where-Object { $_.ExpectedShape -notin 'PASS', 'FAIL', 'NOT_WORKING', 'CRASH', 'HANG', 'INFRA', 'FLAKY' }) }
 Check '{serial} expands'                { (Expand-TgCommand -Template '.\tgfault.exe read {serial} 5' -Serial 2 -Tools 'C:\x') -eq '.\tgfault.exe read 2 5' }
 
+
+# ---- Config: required keys depend on the hypervisor --------------------------------------------
+Write-Host 'Import-TgLabConfig'
+$tmp = Join-Path ([IO.Path]::GetTempPath()) ("tgcfg-" + [guid]::NewGuid())
+New-Item -ItemType Directory -Path $tmp | Out-Null
+$common = "SshTarget='u@h'; DutLabRoot='C:\lab\002'; Snapshots=@{Baseline='b';Verifier='v'}; SensorSerial=2"
+Set-Content (Join-Path $tmp 'vmware.psd1')  "@{ VmxPath='/x.vmx'; VmrunPath='/vmrun'; $common }"
+Set-Content (Join-Path $tmp 'libvirt.psd1') "@{ Hypervisor='Libvirt'; VmName='lab002-win'; $common }"
+Set-Content (Join-Path $tmp 'broken.psd1')  "@{ Hypervisor='Libvirt'; $common }"
+Check 'VMware is the default'           { (Import-TgLabConfig -Path (Join-Path $tmp 'vmware.psd1')).Hypervisor -eq 'VMware' }
+Check 'Libvirt needs only VmName'       { (Import-TgLabConfig -Path (Join-Path $tmp 'libvirt.psd1')).LibvirtUri -eq 'qemu:///system' }
+Check 'Libvirt without VmName refused'  { try { Import-TgLabConfig -Path (Join-Path $tmp 'broken.psd1') | Out-Null; $false } catch { $_.Exception.Message -match 'VmName' } }
+Remove-Item -Recurse -Force $tmp
+
 Write-Host ''
 if ($script:failed) { Write-Host "$script:failed check(s) failed" -ForegroundColor Red } else { Write-Host 'all checks passed' }
 exit $script:failed

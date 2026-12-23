@@ -1,6 +1,7 @@
 # OS-Win 002 — Device Failure Triage (the lab)
 
 Read [`002-device_failure_triage.md`](002-device_failure_triage.md) first: it's the lecture, and it walks through every session.
+Running it on a Linux desktop (KVM/libvirt) instead of a Mac? [`002-device_failure_triage_linux_host_setup.md`](002-device_failure_triage_linux_host_setup.md).
 No VM available? [`002-device_failure_triage_walkthrough.md`](002-device_failure_triage_walkthrough.md) plays out every session with simulated outputs and line-by-line readings, so the lab can be followed by reading alone.
 [`002-device_failure_triage_plan.md`](002-device_failure_triage_plan.md) is the plan the lab was built from (why these topics, budget, risks).
 
@@ -16,13 +17,13 @@ The question: **a device, a driver or a test failed. Which layer failed, whose c
 | `tools/tgfault.c` | Arms faults; scriptable `list` / `arm` / `start` / `read` / `restart` | Windows user mode | compiled (MinGW) |
 | `tools/tgplug.c`, `tools/tgfind.c` | 001's plug/unplug and find/watch tools, copied | Windows user mode | compiled (MinGW) |
 | `env/Test-LabEnvironment.ps1` | Session S0: symbols, dump settings, boot options, ssh, writes `env_check.md` | the VM | parse-checked |
-| `harness/TgLab.psm1` | **The controller**: revert, arm, run, watch, collect, triage, classify, report | the host (PowerShell 7) | unit-tested + run against a simulated VM |
+| `harness/TgLab.psm1` | **The controller**: revert, arm, run, watch, collect, triage, classify, report. Reverts via VMware `vmrun` or libvirt `virsh` (`Hypervisor` in config) | the host (PowerShell 7, macOS or Linux) | unit-tested + run against a simulated VM |
 | `harness/scenarios.psd1` | The fault catalog **as data**: tests, scenarios, expected shapes, sets | — | integrity-tested |
 | `harness/Invoke-TestPass.ps1` | Entry point: `-Set Smoke/Core`, `-Scenario`, `-Blind` | the host | run against a simulated VM |
 | `harness/dut/Collect-Evidence.ps1` | Device side: dumps, event logs, PnP state, setupapi log → one folder | the VM | parse-checked |
 | `harness/dut/Invoke-Triage.ps1` | Device side: `kd -z <dump> -c "!analyze -v; !wdfkd.wdflogdump ..."` | the VM | parse-checked |
 | `harness/config.example.psd1` | Copy to `config.psd1` (git-ignored) and fill in | — | — |
-| `harness/tests/TgLab.Tests.ps1` | Offline tests of the harness's decisions (33 checks) | anywhere with pwsh 7 | passing |
+| `harness/tests/TgLab.Tests.ps1` | Offline tests of the harness's decisions (36 checks) | anywhere with pwsh 7 | passing |
 | `triage_notes/TEMPLATE.md` | The note every scenario ends with | — | — |
 
 ## Build (on the VM, or any Windows machine with Visual Studio + the WDK)
@@ -73,7 +74,7 @@ brew install --cask powershell            # pwsh 7
 ssh-keygen -t ed25519                     # then put the public key in the VM's administrators_authorized_keys
 ssh labuser@<vm-ip> 'pwsh -c "$PSVersionTable.PSVersion"'     # must work with no password prompt
 cd harness && cp config.example.psd1 config.psd1               # fill in your paths and address
-pwsh ./tests/TgLab.Tests.ps1              # 33 checks, no VM needed
+pwsh ./tests/TgLab.Tests.ps1              # 36 checks, no VM needed
 pwsh ./Invoke-TestPass.ps1 -Scenario BASE # the first real run: must PASS
 pwsh ./Invoke-TestPass.ps1 -Set Smoke     # BASE, F02, F04, F09
 ```

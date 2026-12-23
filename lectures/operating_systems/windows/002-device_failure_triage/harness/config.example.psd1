@@ -1,9 +1,15 @@
 # config.example.psd1 - copy to config.psd1 and fill in YOUR values. (config.psd1 is git-ignored:
 # it holds a user name and an IP address.)
 @{
-    # The VM, and the hypervisor's command-line tool (the lab's "remote power and re-flash").
-    VmxPath   = '/path/to/Windows 11 ARM.vmwarevm/Windows 11 ARM.vmx'
-    VmrunPath = '/Applications/VMware Fusion.app/Contents/Library/vmrun'
+    # The hypervisor's command line plays the lab's "remote power and re-flash".
+    # VMware Fusion (Mac):
+    Hypervisor = 'VMware'
+    VmxPath    = '/path/to/Windows 11 ARM.vmwarevm/Windows 11 ARM.vmx'
+    VmrunPath  = '/Applications/VMware Fusion.app/Contents/Library/vmrun'
+    # ... or KVM/libvirt (Linux). Snapshots are then libvirt snapshot names (BIOS firmware only):
+    # Hypervisor = 'Libvirt'
+    # VmName     = 'lab002-win'           # the name in `virsh list --all`
+    # LibvirtUri = 'qemu:///system'       # default
 
     # Known states to revert to before every scenario (create them in S0 / S2, see the lecture).
     Snapshots = @{
