@@ -29,6 +29,7 @@
 | 016 | `016-battery_life_and_energy_efficiency.md` | Performance / power | Energy = power × time; idle states and wake-ups; DVFS vs race-to-idle; QoS levels and EcoQoS (`SetProcessInformation`); coalescable timers and timer resolution; KMDF idle power-down; measure with powercfg (batteryreport, energy, sleepstudy, srumutil/E3) and WPR power traces |
 | 017 | `017-windows_app_platform_and_open_source_projects.md` | App platform | Explain how WinUI 3 / the Windows App SDK sit on Win32, the UI thread and `DispatcherQueue`, deployment models; know four open-source repos (microsoft-ui-xaml, WindowsAppSDK, profile-explorer, performance-toolkit-sdk) and a connected TgCounter project (TraceLogging → WPA → SDK plugin → WinUI front-end) |
 | 018 | `018-phase5_concepts_what_the_analyses_are_doing.md` | Lab / concepts | The *why* behind the Phase 5 guide (013): kernel state = bytes in memory read through symbols; pointer chain from `\Driver\TgCounter` to `Counter`; live vs live dump vs crash dump; what a bugcheck is (rule vs bug, P1–P4, stack); latent bugs and Verifier; snapshots vs traces; the predict → evidence → one-sentence-conclusion loop |
+| 020 | `020-the_registry.md` | Foundations | Explain keys/values/hives, the two real roots, why the boot loader reads the SYSTEM hive, the Services/Enum/Class keys, hardware vs software key (lab 002's `FaultOnStart` traced end to end), why some settings need a reboot; use reg.exe, Procmon and `!reg` |
 
 Code: `code/shm_demo.c` (used in 008); `../labs/code/tgcounter/` (driver, IOCTL header, client; used in 009); `../labs/code/tgcounter_phase5/` (lab-only bug IOCTLs; used in 013); `code/014_fifo_sizing.py`; `code/015_parallel_compress.py`; `code/016_ecoqos_and_timers.c`.
 
@@ -47,6 +48,7 @@ The numbering follows your priority (debugging first). The debugging lectures ar
            007 power / D-states           ──►  002 0x9F             ──►  003 "dead after resume" data collection
            008 processes / threads / VM   ──►  001 !thread, !process ──► 002 0x50 (which address, which space?)
            019 IRPs + reading memory      ──►  001 !irp, dt, dq      ──► 002 0x9F (P4 is the IRP), hangs (who holds the request?)
+           020 registry                   ──►  006 INF → Services/Enum ──► 002 0x74/0x7B, "no dump written" (CrashControl)
 ```
 
 ## Hands-on setup (once, for the labs)
