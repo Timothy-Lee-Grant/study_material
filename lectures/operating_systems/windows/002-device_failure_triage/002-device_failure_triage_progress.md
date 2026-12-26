@@ -1,8 +1,8 @@
 # Lab 002 progress tracker (living document)
 
 > **Last updated:** 2026-12-23
-> **Where we are:** S0 passed on 2026-12-23 (its only FAIL is OpenSSH, which isn't needed until S5). S1 is in progress: tools and both driver packages are built and signed; nothing is installed yet.
-> **Next action:** S1 part 2, the install steps below.
+> **Where we are:** S0 passed on 2026-12-23 (its only FAIL is OpenSSH, which isn't needed until S5). S1 works: both drivers are installed and the sensor returns readings. Only the `lab002-baseline` snapshot is left.
+> **Next action:** take `lab002-baseline`, then S2 (F04), below.
 > **How to use this:** update the status board and "Next action" after each step, and append to the log. Don't rewrite old log entries.
 > **Related:** [lecture](002-device_failure_triage.md) · [commands](README.md) · [getting-started answers](questions.md) · [VM history](../011-session_handoff.md)
 
@@ -12,7 +12,7 @@
 |---|---|---|
 | Step 0 | Harness offline tests on the Mac | ✅ 2026-12-23: 36 of 36 pass (PowerShell 7.7.1) |
 | S0 | Environment check in the VM | ✅ 2026-12-23: all PASS except OpenSSH (needed from S5) |
-| **S1** | **Build, sign and install `tgbus` + `tgsensor`, build the tools, snapshot `lab002-baseline`** | ⏳ in progress: everything built, install next |
+| **S1** | **Build, sign and install `tgbus` + `tgsensor`, build the tools, snapshot `lab002-baseline`** | ⏳ installed and working 2026-12-23; snapshot still to take |
 | S2 | First crashes: F04, F05 (F05 needs snapshot `lab002-verifier`) | ⬜ |
 | S3 | Execution contexts: F06, F07, F08 | ⬜ |
 | S4 | Hangs: F09, F10 | ⬜ |
@@ -24,17 +24,12 @@
 
 Triage notes written: none.
 
-## Next action: S1, part 2 (install)
+## Next action: baseline snapshot, then S2 (F04)
 
-Part 1 (build) is done. Build output: `$out = C:\lab\002\build\tgbus\ARM64\Debug`, packages in `$out\tgbus\` and `$out\tgsensor\`.
-
-1. Shut down Windows, take snapshot `lab002-before-install`, start the VM. PowerShell 7 as administrator from here on.
-2. Trust the build's test certificate (WDKTestCert): export the signer of the two `.cat` files, then `certutil -addstore Root` and `certutil -f -addstore TrustedPublisher`.
-3. Copy `tgbus.pdb` and `tgsensor.pdb` to `C:\lab\002\symbols`.
-4. Install the bus: `devcon install $out\tgbus\tgbus.inf Root\TgBus` (ARM64 devcon from `Windows Kits\10\Tools`). **Run it once only:** each run creates another bus device.
-5. Install the sensor: `pnputil /add-driver $out\tgsensor\tgsensor.inf /install`.
-6. Check in `C:\lab\002\tools`: `tgfault list` shows serial 1 started; `tgplug in 2`; `tgfault read 2 3` gives three readings near 22 C.
-7. Shut down, take snapshot `lab002-baseline`.
+1. **Close Visual Studio, shut down Windows, take snapshot `lab002-baseline`,** start the VM. `lab002-before-install` was never taken, so until this exists the newest way back is the 2026-12-13 snapshot, from before any lab 002 work.
+2. After the restart, PowerShell 7 as administrator, in `C:\lab\002\tools`: `tgfault list` should show serial 1 `OK`. Serial 2 has to be plugged in again (`tgplug in 2`), because the bus keeps plugged-in sensors in memory only.
+3. **F04:** predict the stop code, then `tgfault arm 2 F04` and `tgfault read 2 1`. The VM blue-screens and restarts.
+4. Open `C:\Windows\MEMORY.DMP` (check its date: there's an older dump from 2026-11-25) and write `triage_notes/F04-bad-pointer.md` **before** looking at the F04 code.
 
 ## State of things
 
@@ -53,7 +48,7 @@ Checked from the Mac on 2026-12-23 unless marked otherwise.
 | Dump type | Kernel, automatic restart on (S0, 2026-12-23) |
 | Kernel symbols | Resolve for build 26300.9974 (S0, 2026-12-23) |
 | Toolchain in the VM | VS 2026, SDK 10.0.28000.2957, WDK 10.0.28000 |
-| Lab 002 drivers and tools | Source at `C:\lab\002` in the VM. Tools built (ARM64) in `C:\lab\002\tools`; `tgbus.sys` and `tgsensor.sys` in `C:\lab\002\build\tgbus\ARM64\Debug\`; signed packages in the `tgbus\` and `tgsensor\` folders beside them. Not installed |
+| Lab 002 drivers and tools | Source at `C:\lab\002` in the VM. Tools built (ARM64) in `C:\lab\002\tools`; `tgbus.sys` and `tgsensor.sys` in `C:\lab\002\build\tgbus\ARM64\Debug\`; signed packages in the `tgbus\` and `tgsensor\` folders beside them. Both installed 14:16–14:21 (`tgsensor.inf` = `oem6.inf`); PDBs in `C:\lab\002\symbols`. The installed build uses a KMDF version this VM accepts |
 | Mac memory | 8 GB total, 39% free with the VM running. Close other apps before building |
 
 ## Known issues and gaps
@@ -61,8 +56,8 @@ Checked from the Mac on 2026-12-23 unless marked otherwise.
 1. **`vmrun` needs the VM encryption password (affects S5).** `listSnapshots` failed with "A password is required for this operation". `vmrun` accepts `-vp <password>`, but `harness/TgLab.psm1` never passes it, so snapshot reverts will fail until the harness is changed. Keep the password out of this file.
 2. **SSH isn't reachable yet (affects S5).** It needs the OpenSSH server, a key, and `pwsh` working in an SSH session.
 3. **The README doesn't cover driver package signing (affects S1).** These drivers install through INF + catalog, unlike TgCounter, which used `sc.exe`. The signing certificate must be trusted in the VM (Root and TrustedPublisher). Correction (2026-12-23): re-signing a `.sys` does **not** invalidate its catalog, because the hash leaves out the signature (Microsoft docs). It's just unnecessary, since VS signs both. Changing the code or the INF does invalidate it.
-4. **KMDF version (possible, S1).** WDK 28000 may target a newer KMDF than the VM has. If a driver builds but won't load, lower the KMDF version in the project settings.
-5. **The drivers have never been compiled with the WDK.** Expect some compile errors in S1.
+4. **KMDF version (didn't happen: both drivers load).** Original note: WDK 28000 may target a newer KMDF than the VM has. If a driver builds but won't load, lower the KMDF version in the project settings.
+5. **First WDK compile: done.** Only issues 6 and 7 came up.
 
 6. **C4701/C4703 "potentially uninitialized" (S1, fixed in the source).** The WDK projects use `/WX`. `tgbus.c`: `PULONG in = NULL, out = NULL;`. `tgsensor.c` has the same pattern in `TgSensorEvtIoDeviceControl`: `reading = NULL`, `raw = 0` (fixed before its first build). The Mac copies have both fixes; the VM copies must be edited to match.
 
@@ -91,3 +86,6 @@ Checked from the Mac on 2026-12-23 unless marked otherwise.
 - **Both drivers compile and link** (Debug ARM64): `tgbus` at 13:49 after the issue 6 fix, `tgsensor` at 13:55 on its first build. VS signed both `.sys` files. Inf2Cat was skipped for both: see issue 7.
 - **Both driver packages built** (14:04): INFs stamped, signability test with no errors or warnings, `tgbus.cat` and `tgsensor.cat` generated and signed. S1 part 1 done.
 - Wrote lesson 1 on S0 and the S1 build, at the user's request: `lab_walkthrough_lessions/001-from_source_code_to_driver_package.md` (in the `Studying_Lectures` copy only).
+- **S1 install worked** (~14:21), every step on the first try. Both packages are signed by one certificate, `WDKTestCert Timothy,134373706998217666` (SHA1 `639caf854ad0403dd36c5cfab5ee02920964218d`, valid 2026-10-24 to 2036-10-23), now in Root and TrustedPublisher. `devcon install` run once. `tgfault list`: serials 1 and 2 `OK` with driver `TgSensor`. `tgfault read 2 3`: 22.40, 22.00, 22.10 C.
+- The readings fit the code: 22.00 plus 0.10 x (register reads so far mod 5). Three one-second background samples during `Start-Sleep 3` make the user's first read number 4, so 22.40, then 22.00, 22.10. That suggests the timer, DPC and work item are running.
+- `lab002-before-install` was not taken: the `.vmsd` is unchanged since 2026-12-20 and the VM hasn't restarted since 13:02.

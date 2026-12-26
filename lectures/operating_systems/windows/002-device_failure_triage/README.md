@@ -1,6 +1,7 @@
 # OS-Win 002 — Device Failure Triage (the lab)
 
 Read [`002-device_failure_triage.md`](002-device_failure_triage.md) first: it's the lecture, and it walks through every session.
+Deadlocks (what they are, how tgsensor's code avoids them, four ways to break it): [`002-device_failure_triage_deadlocks.md`](002-device_failure_triage_deadlocks.md).
 Running it on a Linux desktop (KVM/libvirt) instead of a Mac? [`002-device_failure_triage_linux_host_setup.md`](002-device_failure_triage_linux_host_setup.md).
 No VM available? [`002-device_failure_triage_walkthrough.md`](002-device_failure_triage_walkthrough.md) plays out every session with simulated outputs and line-by-line readings, so the lab can be followed by reading alone.
 [`002-device_failure_triage_plan.md`](002-device_failure_triage_plan.md) is the plan the lab was built from (why these topics, budget, risks).
