@@ -167,7 +167,7 @@ The "expected symptom" column is what the plan aims for. Each one gets confirmed
 
 ```
 002-device_failure_triage/
-├── 002-device_failure_triage_plan.md   ← this plan
+├── 001-device_failure_triage_plan.md   ← this plan
 ├── 002-device_failure_triage.md        ← THE LECTURE: one self-contained document, built up session by session,
 │                                          using the real outputs (dumps, problem codes, harness results)
 ├── README.md                           ← file map + build/run commands

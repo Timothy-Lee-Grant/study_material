@@ -1,0 +1,62 @@
+; tgtouch.inf - installs tgtouch.sys as the function driver for TG touch controllers (LAB 003, Track A).
+;
+; tgbus.sys reports a touch controller with these IDs (most specific first):
+;     hardware IDs:    TGBUS\VID_7467&PID_0003&REV_01
+;                      TGBUS\VID_7467&PID_0003
+;     compatible IDs:  TGBUS\CLASS_TOUCH
+; This INF names the second hardware ID, so it matches every revision of model 0003.
+;
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = System
+ClassGuid   = {4d36e97d-e325-11ce-bfc1-08002be10318}
+Provider    = %ProviderName%
+CatalogFile = tgtouch.cat
+DriverVer   = 12/29/2026,3.0.0.0
+PnpLockdown = 1
+
+[DestinationDirs]
+DefaultDestDir = 13
+
+[SourceDisksNames]
+1 = %DiskName%
+
+[SourceDisksFiles]
+tgtouch.sys = 1
+
+[Manufacturer]
+%ProviderName% = TgModels, NTamd64.10.0...16299, NTarm64.10.0...16299
+
+[TgModels.NTamd64.10.0...16299]
+%TgTouch.DeviceDesc% = TgTouch_Install, TGBUS\VID_7467&PID_0003
+
+[TgModels.NTarm64.10.0...16299]
+%TgTouch.DeviceDesc% = TgTouch_Install, TGBUS\VID_7467&PID_0003
+
+[TgTouch_Install.NT]
+CopyFiles = TgTouch_CopyFiles
+
+[TgTouch_CopyFiles]
+tgtouch.sys
+
+[TgTouch_Install.NT.Services]
+AddService = TgTouch, 0x00000002, TgTouch_Service
+
+[TgTouch_Service]
+DisplayName   = %TgTouch.SvcDesc%
+ServiceType   = 1
+StartType     = 3
+ErrorControl  = 1
+ServiceBinary = %13%\tgtouch.sys
+
+[TgTouch_Install.NT.Wdf]
+KmdfService = TgTouch, TgTouch_WdfSection
+
+[TgTouch_WdfSection]
+KmdfLibraryVersion = $KMDFVERSION$
+
+[Strings]
+ProviderName        = "TG Course"
+DiskName            = "TG Touch Installation Disk"
+TgTouch.DeviceDesc  = "TG Touch Controller"
+TgTouch.SvcDesc     = "TG Touch Controller Driver"

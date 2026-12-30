@@ -2,7 +2,7 @@
 
 > **Status:** lab built 2026-12-20, **not run yet.** The drivers are syntax-checked but haven't been WDK-compiled. The tools compile, and the harness is unit-tested and has run against a simulated VM (§13). Every dump, stop code and log excerpt in this document is **illustrative** (marked as such) until its session runs. Then the real one replaces it.
 > **Builds on:** [`001-device_enumeration`](../001-device_enumeration/). Its two drivers and its tools are the starting code.
-> **Plan:** [`002-device_failure_triage_plan.md`](002-device_failure_triage_plan.md) covers why these topics, the budget and the risks. **Files and build commands:** [`README.md`](README.md).
+> **Plan:** [`001-device_failure_triage_plan.md`](001-device_failure_triage_plan.md) covers why these topics, the budget and the risks. **Files and build commands:** [`README.md`](README.md).
 
 ---
 

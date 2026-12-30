@@ -3,7 +3,7 @@
 > **Covers:** what we did on 2026-12-23: S0 (the environment check) and the build half of S1.
 > **Where we stopped:** both driver packages are built and signed. When this was written, they hadn't been installed or run, so §9 is a preview.
 > **Outputs:** everything labeled "our output" is real, copied from your VM. Long outputs are trimmed.
-> **Goes with:** the [main lecture](../002-device_failure_triage.md) (how to investigate failures) and the [progress notes](../002-device_failure_triage_progress.md) (what to do next).
+> **Goes with:** the [main lecture](../002-device_failure_triage.md) (how to investigate failures) and the [progress notes](../005-device_failure_triage_progress.md) (what to do next).
 
 ---
 

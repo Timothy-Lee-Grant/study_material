@@ -1,0 +1,73 @@
+; tgedu.inf - installs tgedu.sys for QEMU's "edu" teaching PCI device (LAB 003, Track B).
+;
+; pci.sys reports the device with hardware IDs like
+;     PCI\VEN_1234&DEV_11E8&SUBSYS_11001AF4&REV_10    (most specific)
+;     PCI\VEN_1234&DEV_11E8
+; This INF names the vendor+device pair, so it matches any subsystem and revision.
+;
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = System
+ClassGuid   = {4d36e97d-e325-11ce-bfc1-08002be10318}
+Provider    = %ProviderName%
+CatalogFile = tgedu.cat
+DriverVer   = 12/29/2026,3.0.0.0
+PnpLockdown = 1
+
+[DestinationDirs]
+DefaultDestDir = 13
+
+[SourceDisksNames]
+1 = %DiskName%
+
+[SourceDisksFiles]
+tgedu.sys = 1
+
+[Manufacturer]
+%ProviderName% = TgModels, NTamd64.10.0...16299, NTarm64.10.0...16299
+
+[TgModels.NTamd64.10.0...16299]
+%TgEdu.DeviceDesc% = TgEdu_Install, PCI\VEN_1234&DEV_11E8
+
+[TgModels.NTarm64.10.0...16299]
+%TgEdu.DeviceDesc% = TgEdu_Install, PCI\VEN_1234&DEV_11E8
+
+[TgEdu_Install.NT]
+CopyFiles = TgEdu_CopyFiles
+
+[TgEdu_CopyFiles]
+tgedu.sys
+
+; .HW = settings for the HARDWARE key (HKR here = Enum\PCI\VEN_1234&DEV_11E8...\Device Parameters).
+; Ask for a message-signaled interrupt (MSI) instead of the PCI INTx line. Set MSISupported to 0
+; (tgedu.exe msi off) and restart the device to get the level-triggered INTx line instead.
+[TgEdu_Install.NT.HW]
+AddReg = TgEdu_Msi_AddReg
+
+[TgEdu_Msi_AddReg]
+HKR,"Interrupt Management",,0x00000010
+HKR,"Interrupt Management\MessageSignaledInterruptProperties",,0x00000010
+HKR,"Interrupt Management\MessageSignaledInterruptProperties",MSISupported,0x00010001,1
+HKR,"Interrupt Management\MessageSignaledInterruptProperties",MessageNumberLimit,0x00010001,1
+
+[TgEdu_Install.NT.Services]
+AddService = TgEdu, 0x00000002, TgEdu_Service
+
+[TgEdu_Service]
+DisplayName   = %TgEdu.SvcDesc%
+ServiceType   = 1
+StartType     = 3
+ErrorControl  = 1
+ServiceBinary = %13%\tgedu.sys
+
+[TgEdu_Install.NT.Wdf]
+KmdfService = TgEdu, TgEdu_WdfSection
+
+[TgEdu_WdfSection]
+KmdfLibraryVersion = $KMDFVERSION$
+
+[Strings]
+ProviderName      = "TG Course"
+DiskName          = "TG edu Installation Disk"
+TgEdu.DeviceDesc  = "QEMU edu teaching device (TG course driver)"
+TgEdu.SvcDesc     = "TG edu Device Driver"

@@ -54,3 +54,4 @@ Each OS folder numbers its own modules (`windows/001`, `linux/001`…). When bot
 |---|---|---|---|
 | 001 | [device_enumeration](windows/001-device_enumeration/) | — | How a device gets found, configured (BARs), matched to a driver (IDs → INF), started, and opened by an app |
 | 002 | [device_failure_triage](windows/002-device_failure_triage/) (built, not run) | — | When a device or driver fails: the five failure shapes, crash/hang/watchdog/corruption triage with WinDbg, Verifier, and an automated test harness that collects evidence and classifies results |
+| 003 | [interrupts_dma_and_blocking_io](windows/003-interrupts_dma_and_blocking_io/) (built, not run) | — | How a device gets the CPU's attention and moves data: level vs edge interrupts, clearing and storms, passive-level ISRs, MMIO and DMA on QEMU's edu device, blocking reads with a ring buffer, the packet parser, and the device chain from firmware to app |

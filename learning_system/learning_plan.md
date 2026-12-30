@@ -151,3 +151,4 @@ Assume weekdays are short and weekends hold the long blocks. Adjust the hours; k
 | 2026-11-06 | Created: rings, scoreboard from reading status, scoring formula, weekly shape, two modes, open-source role |
 | 2026-12-20 | Debugging row: next action is the `operating_systems/windows/002` triage lab (supersedes driver-lab phase 5) |
 | 2026-12-20 | OS-Win 002 lab built (lecture, drivers, tools, harness); next concrete step is its S0 environment check |
+| 2026-12-29 | OS-Win 003 built (interrupts, MMIO/DMA, blocking I/O; Track A runs on the existing VM). Lab 002 folder renumbered by date (001-006) |
